@@ -54,7 +54,7 @@ MAX_ACTIVE_CHECKS = int(os.environ.get("VOYAGENT_MAX_ACTIVE_CHECKS", "3"))
 SUPPORT_URL = os.environ.get("VOYAGENT_SUPPORT_URL", "")
 #: Where people can report a problem (shown on the privacy page and footer).
 CONTACT_URL = os.environ.get(
-    "VOYAGENT_CONTACT_URL", "https://github.com/Abdelkerim-Dassi/trip-planner-Agent/issues"
+    "VOYAGENT_CONTACT_URL", "https://github.com/Abdelkerim-Dassi/tripcorrect/issues"
 )
 #: Set this to a secret word to turn on the usage page at /stats?key=<word>.
 STATS_KEY = os.environ.get("VOYAGENT_STATS_KEY", "")

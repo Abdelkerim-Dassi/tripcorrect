@@ -13,8 +13,8 @@
 ## 1. Clone
 
 ```bash
-git clone https://github.com/Abdelkerim-Dassi/trip-planner-Agent.git
-cd trip-planner-Agent
+git clone https://github.com/Abdelkerim-Dassi/tripcorrect.git
+cd tripcorrect
 ```
 
 ## 2. Install dependencies

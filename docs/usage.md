@@ -113,7 +113,7 @@ Claude:
       "command": "python",
       "args": ["-m", "voyagent.mcp_server"],
       "env": {
-        "PYTHONPATH": "C:/path/to/trip-planner-Agent/src",
+        "PYTHONPATH": "C:/path/to/tripcorrect/src",
         "SERPER_API_KEY": "...",
         "OPENAI_API_KEY": "sk-..."
       }

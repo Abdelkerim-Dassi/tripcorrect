@@ -110,8 +110,8 @@ A seven-agent [CrewAI](https://www.crewai.com/) crew (`crew.py`, `agents.py`, `t
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/Abdelkerim-Dassi/trip-planner-Agent.git
-cd trip-planner-Agent
+git clone https://github.com/Abdelkerim-Dassi/tripcorrect.git
+cd tripcorrect
 pip install -r requirements.txt
 ```
 
@@ -163,7 +163,7 @@ Tools: `check_itinerary`, `trending_spots`, `spots_from_tiktok_links`, `verify_p
       "command": "python",
       "args": ["-m", "voyagent.mcp_server"],
       "env": {
-        "PYTHONPATH": "C:/path/to/trip-planner-Agent/src",
+        "PYTHONPATH": "C:/path/to/tripcorrect/src",
         "VOYAGENT_PROVIDER": "groq",
         "GROQ_API_KEY": "gsk_...",
         "SERPER_API_KEY": "..."

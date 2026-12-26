@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{% block lang %}en{% endblock %}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -23,21 +23,24 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=5">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body>
+<body {% block body %}data-tickets="{{ tickets_url }}"{% endblock %}>
   <main class="wrap">
     {% block content %}{% endblock %}
+    {% block footer %}
     <footer class="foot">
       TripCorrect · free and open source ·
       places looked up on <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
-      <a href="/privacy">Privacy</a> ·
+      <a href="/agencies">For travel agencies</a> ·
+      <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> ·
       <a href="{{ contact_url }}" target="_blank" rel="noopener">Report a problem</a>
       {% if support_url %} · <a href="{{ support_url }}" target="_blank" rel="noopener">Support TripCorrect ☕</a>{% endif %}
     </footer>
+    {% endblock %}
   </main>
   {% block scripts %}{% endblock %}
 </body>

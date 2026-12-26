@@ -14,14 +14,14 @@ from functools import lru_cache
 from statistics import mean
 
 import requests
+from hijridate import Gregorian
 
 from voyagent.places import distance_km, geocode
 from voyagent.serper import SearchError, search
 
 REQUEST_TIMEOUT_SECONDS = 20
-OPEN_METEO_ARCHIVE = "https://archive-api.open-meteo.com/v1/archive"
+NASA_POWER_DAILY = "https://power.larc.nasa.gov/api/temporal/daily/point"
 ALADHAN_TIMINGS = "https://api.aladhan.com/v1/timings/{day}"
-ALADHAN_HIJRI_CALENDAR = "https://api.aladhan.com/v1/gToHCalendar/{month}/{year}"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 #: Date formats accepted for a "start - end" travel date range.
 _DATE_FORMATS = ("%d %B %Y", "%d %b %Y", "%Y-%m-%d", "%B %d, %Y", "%d/%m/%Y")
@@ -56,35 +56,42 @@ def _place(name: str):
 def typical_weather(place: str, month: str) -> dict:
     """Typical conditions for ``month`` at ``place``, from last year's records.
 
-    Uses the most recent complete occurrence of that month (Open-Meteo's
-    historical archive), which is far more honest than a model guessing.
+    Uses the most recent complete occurrence of that month in NASA's POWER
+    records (open data, no key), which is far more honest than a model
+    guessing. The grid is about 50 km wide, so treat it as the area's weather.
     """
     number = _month_number(month)
     loc = _place(place)
     today = date.today()
     year = today.year if number < today.month else today.year - 1
+    if number == (today.replace(day=1) - timedelta(days=1)).month:
+        year -= 1  # NASA's records run a few days behind: last month may be incomplete
     last_day = calendar.monthrange(year, number)[1]
     try:
         response = requests.get(
-            OPEN_METEO_ARCHIVE,
+            NASA_POWER_DAILY,
             params={
                 "latitude": loc.lat,
                 "longitude": loc.lon,
-                "start_date": f"{year}-{number:02d}-01",
-                "end_date": f"{year}-{number:02d}-{last_day}",
-                "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum",
-                "timezone": "auto",
+                "start": f"{year}{number:02d}01",
+                "end": f"{year}{number:02d}{last_day}",
+                "parameters": "T2M_MAX,T2M_MIN,PRECTOTCORR",
+                "community": "RE",
+                "format": "JSON",
             },
             timeout=REQUEST_TIMEOUT_SECONDS,
         )
         response.raise_for_status()
-        daily = response.json()["daily"]
+        daily = response.json()["properties"]["parameter"]
+        # NASA marks a missing day with -999.
+        highs, lows, rain = (
+            [v for v in daily[name].values() if v is not None and v > -900]
+            for name in ("T2M_MAX", "T2M_MIN", "PRECTOTCORR")
+        )
     except (requests.RequestException, ValueError, KeyError) as exc:
         raise LookupError_(f"Weather lookup failed: {exc}") from exc
-
-    highs = [t for t in daily["temperature_2m_max"] if t is not None]
-    lows = [t for t in daily["temperature_2m_min"] if t is not None]
-    rain = [r for r in daily["precipitation_sum"] if r is not None]
+    if not (highs and lows and rain):
+        raise LookupError_("Weather lookup failed: no records for that month.")
     return {
         "place": loc.display_name,
         "month": calendar.month_name[number],
@@ -95,7 +102,7 @@ def typical_weather(place: str, month: str) -> dict:
         "hottest_day_c": round(max(highs), 1),
         "rainy_days": sum(1 for r in rain if r >= 1.0),
         "total_rain_mm": round(sum(rain), 1),
-        "source": "Open-Meteo historical weather (open-meteo.com)",
+        "source": "NASA POWER daily records (power.larc.nasa.gov)",
     }
 
 
@@ -228,30 +235,14 @@ def trip_calendar(start: date, end: date) -> str:
     )
 
 
-@lru_cache(maxsize=64)
-def _hijri_month(year: int, month: int) -> dict[date, tuple[int, int]]:
-    """Gregorian date -> (Hijri month, Hijri year) for one Gregorian month."""
-    response = requests.get(
-        ALADHAN_HIJRI_CALENDAR.format(month=month, year=year),
-        timeout=REQUEST_TIMEOUT_SECONDS,
-    )
-    response.raise_for_status()
-    result = {}
-    for day in response.json()["data"]:
-        gregorian = datetime.strptime(day["gregorian"]["date"], "%d-%m-%Y").date()
-        hijri = day["hijri"]
-        result[gregorian] = (int(hijri["month"]["number"]), int(hijri["year"]))
-    return result
-
-
 def ramadan_days(start: date, end: date) -> list[date]:
-    """The trip days that fall in Ramadan (AlAdhan's calculated calendar).
+    """The trip days that fall in Ramadan (the calculated Umm al-Qura calendar).
 
     Local start dates can differ by a day where the month begins on moon sighting.
     """
     days, current = [], start
     while current <= end:
-        if _hijri_month(current.year, current.month).get(current, (0, 0))[0] == 9:
+        if Gregorian(current.year, current.month, current.day).to_hijri().month == 9:
             days.append(current)
         current += timedelta(days=1)
     return days
@@ -270,7 +261,7 @@ def calendar_facts(travel_dates: str) -> str:
     lines = ["Trip calendar (computed, trust these weekdays):", trip_calendar(start, end)]
     try:
         ramadan = ramadan_days(start, end)
-    except (requests.RequestException, ValueError, KeyError):
+    except (ValueError, OverflowError):  # a date outside the calendar's range
         lines.append("Ramadan: could not be checked; verify with search if relevant.")
     else:
         if ramadan:

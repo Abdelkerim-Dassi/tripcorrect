@@ -65,20 +65,38 @@ def _check(kind: str, key: str) -> None:
         raise ValueError(f"Invalid storage key: {kind}/{key}")
 
 
-def save(kind: str, key: str, data: dict, ttl_seconds: int | None = None) -> None:
-    """Store ``data`` under ``kind``/``key`` locally and, if configured, in Upstash."""
+def save(kind: str, key: str, data: dict, ttl_seconds: int | None = None) -> bool:
+    """Store ``data`` under ``kind``/``key`` locally and, if configured, in Upstash.
+
+    Returns whether the lasting copy was written: in Upstash when it is
+    configured, on disk otherwise. Caches can ignore the answer; records that
+    can't be made again (a client's request to an agency) must not.
+    """
     _check(kind, key)
     text = json.dumps(data, ensure_ascii=False)
     path = _path(kind, key)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+        written = True
     except OSError as exc:
         log.warning("Local save of %s/%s failed: %s", kind, key, exc)
+        written = False
     command = ["SET", f"reeltrip:{kind}:{key}", text]
     if ttl_seconds:
         command += ["EX", str(int(ttl_seconds))]
-    _redis(*command)
+    answer = _redis(*command)
+    return answer == "OK" if is_remote() else written
+
+
+def delete(kind: str, key: str) -> None:
+    """Remove a record from both stores. Missing records are fine."""
+    _check(kind, key)
+    try:
+        _path(kind, key).unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("Local delete of %s/%s failed: %s", kind, key, exc)
+    _redis("DEL", f"reeltrip:{kind}:{key}")
 
 
 def load(kind: str, key: str) -> dict | None:

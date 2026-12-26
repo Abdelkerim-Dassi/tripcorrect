@@ -18,3 +18,6 @@ jinja2==3.1.6
 mcp==2.3.0
 # Share images (link previews, post carousel)
 Pillow==12.2.0
+# Offline calendars: public holidays, and Ramadan dates
+holidays==0.111
+hijridate==2.7.0

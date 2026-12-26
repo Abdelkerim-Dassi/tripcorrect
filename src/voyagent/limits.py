@@ -42,6 +42,10 @@ def _env_int(name: str, default: int) -> int:
 CHECKS_PER_IP = _env_int("VOYAGENT_DAILY_CHECKS_PER_IP", 12)
 PLANS_PER_IP = _env_int("VOYAGENT_DAILY_PLANS_PER_IP", 6)
 DISCOVERS_PER_IP = _env_int("VOYAGENT_DAILY_DISCOVERS_PER_IP", 12)
+# Checking an old report again looks its opening hours up again, which costs
+# as many searches as a new check.
+RECHECKS_PER_IP = _env_int("VOYAGENT_DAILY_RECHECKS_PER_IP", 6)
+AGENCY_RECHECKS = _env_int("VOYAGENT_DAILY_AGENCY_RECHECKS", 20)
 # For everybody together, per day.
 SEARCH_BUDGET = _env_int("VOYAGENT_DAILY_SEARCH_BUDGET", 200)
 MCP_CALLS_BUDGET = _env_int("VOYAGENT_DAILY_MCP_BUDGET", 300)

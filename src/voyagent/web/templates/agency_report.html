@@ -1,0 +1,36 @@
+{% extends "agency_base.html" %}
+{% block title %}{{ t.report_title }}{% if lang == "fr" %} {% endif %}: {{ report.destination }} · {{ agency.name }}{% endblock %}
+{% block description %}{{ t.checked_on.format(date=checked_on) }} · {{ agency.name }}{% endblock %}
+{% block social_meta %}
+  <meta property="og:url" content="{{ public_url }}/c/{{ check.id }}">
+  <meta property="og:image" content="{{ public_url }}/c/{{ check.id }}/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="robots" content="noindex">
+{% endblock %}
+{% block content %}
+<header class="hero hero-small">
+  {% if agency.logo_url %}<img class="logo" src="{{ agency.logo_url }}" alt="{{ agency.name }}">{% else %}<span class="agency-name">{{ agency.name }}</span>{% endif %}
+  <h1>{{ report.destination or t.report_title }}</h1>
+  <p>{{ t.checked_on.format(date=checked_on) }}{% if starts_on %} · {{ t.starts.format(date=starts_on) }}{% endif %}</p>
+</header>
+{% if check.fixed_text %}
+<article class="card fixed"><div class="plan" id="fixed-text" dir="auto"></div></article>
+<script type="application/json" id="fixed-data">{{ check.fixed_text | tojson }}</script>
+{% endif %}
+<article class="card report" id="report"></article>
+{% if not is_example %}{% include "_agency_request.html" %}{% endif %}
+<div class="actions">
+  <button type="button" id="copy-link">{{ t.copy_link }}</button>
+  <button type="button" onclick="window.print()">{{ t.print }}</button>
+</div>
+<script type="application/json" id="agency-data">{{ {"slug": agency.slug, "name": agency.name, "whatsapp": agency.whatsapp, "email": agency.email, "t": t, "check": check.id, "example": is_example or false} | tojson }}</script>
+<script type="application/json" id="report-data">{{ report | tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="/static/basemap.js?v=1"></script>
+<script src="/static/report.js?v=5"></script>
+<script src="/static/agency.js?v=1"></script>
+{% endblock %}

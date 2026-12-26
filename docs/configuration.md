@@ -56,7 +56,7 @@ chat model, change the openai branch.
 The grounded lookups in `travel_info.py` (`typical_weather`, `prayer_times`,
 `transfer_options`) and `places.verify_place` are currently exposed only through the MCP server,
 not to the crew's agents. Wrapping one of them as a CrewAI tool like the above is a natural
-extension — e.g. letting the Travel Concierge use Open-Meteo data instead of web-search
+extension — e.g. letting the Travel Concierge use NASA POWER data instead of web-search
 snippets for weather.
 
 To expose a new lookup to assistants as well, add an `@mcp.tool(...)` async function in

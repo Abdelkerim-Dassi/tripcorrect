@@ -206,7 +206,7 @@ Each returns a plain dict (so the web API and MCP server can pass it straight th
 raises `LookupError_` with a traveller-friendly message on failure.
 
 - `typical_weather(place, month)` — averages from the most recent complete occurrence of that
-  month in Open-Meteo's historical archive: avg high/low, coldest night, hottest day, rainy
+  month in NASA POWER's daily archive: avg high/low, coldest night, hottest day, rainy
   days, total rain (°C / mm). Not a forecast. Cached.
 - `prayer_times(place, day="")` — Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha for `day`
   (YYYY-MM-DD, default today) from the AlAdhan API, which picks the local calculation method;
@@ -216,8 +216,8 @@ raises `LookupError_` with a traveller-friendly message on failure.
 - `parse_date_range(travel_dates)` — parses ranges such as `"10 December 2026 - 14 December 2026"`
   into two dates; returns `None` for free-form text like `"15 June - 22 June"`.
 - `trip_calendar(start, end)` — one line per trip day with its weekday (capped at 31 days).
-- `ramadan_days(start, end)` — the trip days in Ramadan, from AlAdhan's Gregorian-to-Hijri
-  calendar (calculated; a local start can differ by a day). Cached per month.
+- `ramadan_days(start, end)` — the trip days in Ramadan, from the offline `hijridate`
+  calendar (calculated; a local start can differ by a day).
 - `calendar_facts(travel_dates)` — the text the Itinerary Critic receives: the trip calendar
   plus a Ramadan line. Returns `""` if the dates can't be parsed; if the Ramadan lookup fails it
   says so instead of guessing.
@@ -257,7 +257,7 @@ diagram.
 - `web/templates/` — Jinja2: `base.html` (layout, Open Graph tags, footer), `index.html`
   (form, TikTok discovery map, phase list, result actions), `plan.html` (share page).
 - `web/static/` — `app.js` (vanilla JS: discovery, keep/skip spots, Leaflet map on
-  OpenStreetMap tiles, polling, share/download/print; Markdown rendered with marked +
+  OpenFreeMap, polling, share/download/print; Markdown rendered with marked +
   DOMPurify) and `style.css`.
 
 ## MCP server — `mcp_server.py`

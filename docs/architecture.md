@@ -18,7 +18,7 @@ src/voyagent/
   serper.py      Shared Serper.dev search client (per-query cache, SearchError).
   places.py      OpenStreetMap Nominatim verification (~1 req/s throttle, cached) and great-circle distances.
   social.py      TikTok discovery: Serper search -> LLM place extraction -> Nominatim verification -> ranked spots.
-  travel_info.py typical_weather (Open-Meteo archive), prayer_times (AlAdhan), transfer_options (Serper).
+  travel_info.py typical_weather (NASA POWER), prayer_times (AlAdhan), transfer_options (Serper).
   mcp_server.py  TripCorrect MCP server (MCP SDK 2.x MCPServer, 7 tools; stdio or --http).
   tools/
     search_tools.py      SearchTools.search_internet — CrewAI tool over serper.py.
@@ -171,6 +171,9 @@ reasoning loops.
 | `POST /api/discover` | TikTok-inspired, OpenStreetMap-verified spots for up to 3 destinations and/or pasted links |
 | `POST /api/plans` | Start a crew run as a background `PlanJob` (202); at most `VOYAGENT_MAX_ACTIVE_PLANS` at once, else 429 |
 | `GET /api/plans/{id}` | Poll a plan's status, phase, and result |
+| `POST /api/checks`, `GET /c/{id}` | Check an itinerary (background `CheckJob`); its report page |
+| `POST /api/checks/{id}/recheck` | Check the same trip again, for new dates or before departure |
+| `GET /agencies`, `/agences`, `/a/{agency}`, `/agency`, `/admin` | Agency pages (`web/agency_routes.py`): pitch, client page, dashboard, operator's list |
 | `GET /healthz` | Health check |
 | `GET /api/docs` | OpenAPI docs for the JSON API |
 | `/mcp` | The TripCorrect MCP server (streamable HTTP, stateless) |
@@ -178,7 +181,7 @@ reasoning loops.
 Jobs report only abstracted progress (one of seven `PHASES`, one per task), never the agents'
 raw reasoning. Finished plans are written to `VOYAGENT_DATA_DIR/plans/<id>.json` so share
 links outlive the in-memory job. The front end is plain HTML/CSS/JS (no build step) with
-Leaflet on OpenStreetMap tiles and Markdown rendered client-side with marked + DOMPurify.
+Leaflet on OpenFreeMap and Markdown rendered client-side with marked + DOMPurify.
 
 `mcp_server.py` defines an `MCPServer` with seven tools: `trending_spots`,
 `spots_from_tiktok_links`, `verify_place`, `typical_weather`, `prayer_times`,

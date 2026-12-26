@@ -11,7 +11,7 @@ voyagent-web = "voyagent.web.__main__:main"
 voyagent-mcp = "voyagent.mcp_server:main"
 
 [tool.poetry.dependencies]
-python = ">=3.10.0,<3.12"
+python = ">=3.11,<3.12"
 crewai = "^0.130.0"
 unstructured = '==0.10.25'
 pyowm = '3.3.0'
@@ -25,6 +25,8 @@ uvicorn = { version = ">=0.30", extras = ["standard"] }
 jinja2 = "^3.1"
 mcp = ">=2.3,<3"
 pillow = "^12.2"
+holidays = "^0.111"
+hijridate = "^2.7"
 
 [tool.pyright]
 # https://github.com/microsoft/pyright/blob/main/docs/configuration.md

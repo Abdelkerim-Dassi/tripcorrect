@@ -26,7 +26,7 @@ def client(monkeypatch, tmp_path):
 
 
 def test_public_pages_render(client):
-    for path in ("/", "/check/chatgpt", "/c/example", "/closed-days", "/privacy", "/robots.txt", "/sitemap.xml"):
+    for path in ("/", "/check/chatgpt", "/c/example", "/closed-days", "/privacy", "/terms", "/agencies", "/agences", "/agencies/example", "/agencies/example?lang=fr", "/agency", "/robots.txt", "/sitemap.xml"):
         assert client.get(path).status_code == 200, path
     assert client.head("/").status_code == 200
     assert "ChatGPT planned your trip" in client.get("/check/chatgpt").text
@@ -75,14 +75,16 @@ def test_stats_page_is_hidden_without_the_key(client, monkeypatch):
 def test_routes_and_holidays_fail_soft(monkeypatch, tmp_path):
     monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
     monkeypatch.setattr(routes, "_memory", {})
-    monkeypatch.setattr(holidays, "_memory", {})
+    monkeypatch.setattr(routes, "ROUTING_URL", "https://routing.example")
 
     def down(*args, **kwargs):
         raise routes.requests.ConnectionError("no network")
 
     monkeypatch.setattr(routes.requests, "get", down)
-    assert routes.drive([(36.8, 10.18), (35.67, 10.1)]) is None
+    # The server is down: the answer is an estimate, and says so. About 126 km as
+    # the crow flies from Tunis to Kairouan, 160 km by road.
+    road = routes.drive([(36.8, 10.18), (35.67, 10.1)])
+    assert road["estimated"] and 150 <= road["km"] <= 175 and 110 <= road["minutes"] <= 150
     assert routes.drive([(36.8, 10.18)]) is None
-    assert holidays.public_holidays("tn", 2026) == {}
-    assert holidays.public_holidays("", 2026) == {}
+    assert holidays.public_holidays("", 2026) == {} and holidays.public_holidays("zz", 2026) == {}
     assert routes.hours_minutes(200) == "3 h 20 min" and routes.hours_minutes(45) == "45 min"

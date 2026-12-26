@@ -14,6 +14,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Callable
 
 from voyagent import config
 
@@ -40,6 +41,10 @@ HALAL_NOTE = (
 
 #: Languages a plan can be written in (the form's choices).
 LANGUAGES = {"en": "English", "fr": "French", "ar": "Arabic"}
+
+
+#: A report older than this gets its opening days looked up again on a re-check.
+RECHECK_HOURS_AFTER = 7 * 24 * 3600
 
 
 def _new_id() -> str:
@@ -148,7 +153,7 @@ class PlanJob:
 
             self.result, self.review = review.check_plan(
                 self.result, chosen_city(self.result, self.cities), self.travel_dates,
-                halal=self.halal, on_progress=on_progress,
+                halal=self.halal, on_progress=on_progress, lang=self.language,
             )
             self.checks = review.legacy_checks(self.review)
             self.detail = ""
@@ -176,6 +181,13 @@ class CheckJob:
     #: The earlier report whose problems this job fixes before checking again.
     fix_of: dict | None = None
     fixed_text: str = ""  # the rewritten itinerary (ours, so it is kept)
+    language: str = "en"  # the report's language
+    agency: str = ""  # the agency (slug) whose page or dashboard started it
+    #: An earlier stored check to run again from its report, for new dates or
+    #: closer to departure.
+    recheck_of: dict | None = None
+    #: Called with the job once it is done or has failed.
+    on_finish: Callable[["CheckJob"], None] | None = None
     id: str = field(default_factory=_new_id)
     status: str = "queued"  # queued | running | done | error
     done: int = 0
@@ -199,9 +211,19 @@ class CheckJob:
             "prepared_by": self.prepared_by,
             "fixed_text": self.fixed_text,
             "before": (self.fix_of or {}).get("summary"),
+            "agency": self.agency,
+            "replaces": (self.recheck_of or {}).get("id", ""),  # not sent to visitors
         }
 
     def run(self) -> None:
+        self._run()
+        if self.on_finish is not None:
+            try:
+                self.on_finish(self)
+            except Exception as exc:  # book-keeping must not lose the report
+                log.warning("After-check step failed: %s", exc)
+
+    def _run(self) -> None:
         from voyagent import review
 
         def on_progress(done: int, total: int, label: str) -> None:
@@ -209,11 +231,21 @@ class CheckJob:
 
         self.status = "running"
         try:
+            if self.recheck_of:
+                old = self.recheck_of
+                self.report = review.recheck(
+                    old["report"], self.start_date, on_progress=on_progress,
+                    # Published hours are looked up again once the report has aged.
+                    refresh_hours=time.time() - (old.get("created") or 0) > RECHECK_HOURS_AFTER,
+                )
+                self.status = "done"
+                return
             if self.fix_of:
                 self.label = "Rewriting the itinerary"
                 self.fixed_text = self.text = review.rewrite(self.text, self.fix_of)
             self.report = review.run(
-                self.text, self.start_date, self.halal, self.destination, on_progress
+                self.text, self.start_date, self.halal, self.destination, on_progress,
+                lang=self.language,
             )
             self.text = ""  # not needed any more, and not ours to keep
             self.status = "done"

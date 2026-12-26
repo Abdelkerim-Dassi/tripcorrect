@@ -7,6 +7,8 @@
  "label": "",
  "report": {
   "destination": "Tunisia",
+  "country": "tn",
+  "language": "en",
   "start_date": "2026-12-14",
   "halal": true,
   "days": [
@@ -17,6 +19,7 @@
     "weekday": "Monday",
     "drive_km": null,
     "drive_minutes": null,
+    "drive_estimated": false,
     "holiday": ""
    },
    {
@@ -26,6 +29,7 @@
     "weekday": "Tuesday",
     "drive_km": null,
     "drive_minutes": null,
+    "drive_estimated": false,
     "holiday": ""
    },
    {
@@ -33,8 +37,9 @@
     "city": "Kairouan",
     "date": "2026-12-16",
     "weekday": "Wednesday",
-    "drive_km": 168,
-    "drive_minutes": 133,
+    "drive_km": 169,
+    "drive_minutes": 135,
+    "drive_estimated": true,
     "holiday": ""
    },
    {
@@ -44,6 +49,7 @@
     "weekday": "Thursday",
     "drive_km": null,
     "drive_minutes": null,
+    "drive_estimated": false,
     "holiday": "Revolution Day"
    },
    {
@@ -53,6 +59,7 @@
     "weekday": "Friday",
     "drive_km": null,
     "drive_minutes": null,
+    "drive_estimated": false,
     "holiday": ""
    }
   ],
@@ -74,7 +81,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 1,
@@ -93,7 +101,8 @@
     "hours_source": "",
     "hours_status": "unverified",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 1,
@@ -112,7 +121,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 1,
@@ -133,7 +143,8 @@
     "hours_source": "https://patrimoinedetunisie.com.tn/en/museums/the-national-bardo-museum",
     "hours_status": "ok",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 1,
@@ -152,7 +163,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 2,
@@ -171,7 +183,8 @@
     "hours_source": "",
     "hours_status": "unverified",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 2,
@@ -190,7 +203,8 @@
     "hours_source": "",
     "hours_status": "unverified",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 2,
@@ -209,7 +223,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 2,
@@ -228,7 +243,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 2,
@@ -247,7 +263,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 2,
@@ -266,7 +283,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 3,
@@ -285,7 +303,8 @@
     "hours_source": "https://www.atlasobscura.com/places/great-mosque-of-kairouan",
     "hours_status": "ok",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 3,
@@ -304,7 +323,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "Bassins des Aghlabides",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 3,
@@ -323,7 +343,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 3,
@@ -342,7 +363,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 3,
@@ -361,7 +383,8 @@
     "hours_source": "",
     "hours_status": "unverified",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 3,
@@ -380,7 +403,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 4,
@@ -399,7 +423,8 @@
     "hours_source": "",
     "hours_status": "",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    },
    {
     "day": 5,
@@ -418,7 +443,8 @@
     "hours_source": "",
     "hours_status": "unverified",
     "local_name": "",
-    "moved_from": null
+    "moved_from": null,
+    "book_ahead": false
    }
   ],
   "issues": [
@@ -461,8 +487,8 @@
    {
     "level": "warning",
     "kind": "long_day",
-    "title": "Day 3 is about 2 h 13 min of driving",
-    "detail": "Great Mosque of Kairouan → El Jem Amphitheatre → Sousse Medina: about 168 km by road, before any return trip, stops or traffic. Drop a stop or split the day.",
+    "title": "Day 3 is about 2 h 15 min of driving",
+    "detail": "Great Mosque of Kairouan → El Jem Amphitheatre → Sousse Medina: about 169 km by road (our estimate), before any return trip, stops or traffic. Drop a stop or split the day.",
     "day": 3,
     "stop": "",
     "source": ""
@@ -508,7 +534,7 @@
    "warnings": 2,
    "notes": 3
   },
-  "fix_prompt": "An independent check of this itinerary against OpenStreetMap and published opening hours found these problems. Please fix them and keep everything else the same:\n\n1. Bardo National Museum is closed on Mondays. The plan puts it on Day 1, a Monday. Move it to another day.\n2. No trace of Crystal Lagoon Viewpoint. It is not on the map near Carthage and a web search for the exact name found nothing. AI planners do invent places: confirm it exists before Day 2 depends on it.\n3. Dar Zarrouk is about 135 km from Kairouan. The map puts it in Tunis. A meal or a bed that far away usually means the plan named the wrong place.\n4. El Jem Amphitheatre is about 69 km from Kairouan. The map puts it in Mahdia. Either the plan means a different place, or this is a long detour for Day 3.\n5. Day 3 is about 2 h 13 min of driving. Great Mosque of Kairouan → El Jem Amphitheatre → Sousse Medina: about 168 km by road, before any return trip, stops or traffic. Drop a stop or split the day.\n\nFor each restaurant or hotel you keep, give its exact address so I can verify it.",
+  "fix_prompt": "An independent check of this itinerary against OpenStreetMap and published opening hours found these problems. Please fix them and keep everything else the same:\n\n1. Bardo National Museum is closed on Mondays. The plan puts it on Day 1, a Monday. Move it to another day.\n2. No trace of Crystal Lagoon Viewpoint. It is not on the map near Carthage and a web search for the exact name found nothing. AI planners do invent places: confirm it exists before Day 2 depends on it.\n3. Dar Zarrouk is about 135 km from Kairouan. The map puts it in Tunis. A meal or a bed that far away usually means the plan named the wrong place.\n4. El Jem Amphitheatre is about 69 km from Kairouan. The map puts it in Mahdia. Either the plan means a different place, or this is a long detour for Day 3.\n5. Day 3 is about 2 h 15 min of driving. Great Mosque of Kairouan → El Jem Amphitheatre → Sousse Medina: about 169 km by road (our estimate), before any return trip, stops or traffic. Drop a stop or split the day.\n\nFor each restaurant or hotel you keep, give its exact address so I can verify it.",
   "notes": []
  },
  "error": "",

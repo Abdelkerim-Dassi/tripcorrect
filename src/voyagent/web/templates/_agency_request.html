@@ -1,0 +1,26 @@
+{# The client's "please take over" form. Expects `agency` and `t`. #}
+<section class="card ask" id="ask">
+  <h2 id="ask-title">{{ t.ask_title.format(name=agency.name) }}</h2>
+  <p class="muted" id="ask-text">{{ t.ask_problems }}</p>
+  <form id="ask-form">
+    <div id="ask-plan" hidden>
+      <label>{{ t.paste }}<textarea name="itinerary" rows="6" maxlength="20000"></textarea></label>
+    </div>
+    <div class="row">
+      <label>{{ t.your_name }}<input name="name" maxlength="80" autocomplete="name" required></label>
+      <label>{{ t.contact }}<input name="contact" maxlength="120" required></label>
+    </div>
+    <div class="row">
+      <label>{{ t.travellers }}<input name="travellers" maxlength="40"></label>
+      <label>{{ t.message }} <small>({{ t.message_hint }})</small><input name="message" maxlength="1000"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="consent" required> <span>{{ t.consent.format(name=agency.name) }}</span></label>
+    <button class="cta">{{ t.send }}</button>
+    <p class="error" hidden></p>
+  </form>
+  <div id="ask-done" hidden><p class="sent"></p></div>
+  <p class="ask-direct">
+    {% if agency.whatsapp %}<a class="button" id="ask-whatsapp" href="https://wa.me/{{ agency.whatsapp }}" target="_blank" rel="noopener">{{ t.whatsapp_now }}</a>{% endif %}
+    {% if agency.email %}<a class="button" id="ask-email" href="mailto:{{ agency.email }}">{{ t.email_now }}</a>{% endif %}
+  </p>
+</section>

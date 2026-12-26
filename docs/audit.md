@@ -216,6 +216,27 @@ purpose: the `voyagent` package and `VOYAGENT_*` settings, the `reeltrip:` stora
 stored reports and plans keep working), and the live address, which is now read from the host
 (`config.public_url()`) so a service recreated under the new name needs no code change.
 
+### 2026-12-26 — Agency pages, French reports, second checks, data sources a paid site can use
+
+- **Agency pages** (`agencies.py`, `web/agency_routes.py`): an agency opens a page in its own colour
+  and logo at `/a/<agency>`; its clients check a plan there and send it over; the agency works from
+  `/agency` with a private link (no password; only a hash of the key is stored). 10 checks are free,
+  then 100 a month while "paid until" is in the future, set by hand on `/admin`
+  (`VOYAGENT_ADMIN_KEY`). Sign-up is closed on a host without lasting storage. Client requests are
+  deleted after 180 days. Pitch pages at `/agencies` and `/agences`, terms at `/terms`.
+- **Reports in French** (`report_text.py`, `static/report.js`); weekdays inside published hours too.
+- **Check again** (`review.recheck`): the same trip for new dates or before departure, with what
+  changed. Closing days are looked up again when the report is more than a week old, so second
+  checks have their own daily limits.
+- **Data sources.** OSRM's demo server, Nager.Date and Open-Meteo's free API are not for sites that
+  earn money. Driving time is now estimated from distance and marked so (within 2 minutes of OSRM on
+  the one route compared), holidays come from the offline `holidays` package, Ramadan from
+  `hijridate`, weather from NASA POWER, and maps from OpenFreeMap. AlAdhan stays for prayer times
+  in the planner; its terms don't say.
+- **A day set far from its places** now counts the road to its town: El Jem and Kairouan "in Tozeur"
+  showed 90 km because only the leg between the two was added up.
+- **Ticket links** (`VOYAGENT_TICKETS_URL`): labelled affiliate links on the site's own reports.
+
 ## Remaining suggestions (not yet done)
 
 - More automated tests: the web API routes, the TikTok discovery pipeline with mocked HTTP,
@@ -223,8 +244,10 @@ stored reports and plans keep working), and the live address, which is now read 
 - Slim the hosted image: quick mode still imports its prompt rules from `tasks.py`, which pulls
   in `crewai`. Moving the rules to a light module would cut memory and start-up time.
 - Run the Tavily search path against the live API once a key exists.
-- Interface in French and Arabic (only the plan text is translated today); findings are
-  written in English in `review.py`.
+- The main site in French, and reports in Arabic (`report_text.py` and `static/report.js` each take
+  one more table). The agency dashboard, terms and privacy pages are in English only.
+- An email or message to the agency when a client request arrives; today it opens the dashboard.
+- Payment that opens the plan by itself (a webhook from the checkout) once a few agencies pay.
 - Time-of-day conflicts (arriving near closing time), walking and transit times, PDF or
   screenshot upload, reordering a day to save travel: rivals have these.
 - Expose the grounded lookups (`travel_info.typical_weather`, `places.verify_place`) to the

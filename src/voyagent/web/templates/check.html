@@ -41,12 +41,13 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="/static/report.js?v=4"></script>
+<script src="/static/basemap.js?v=1"></script>
+<script src="/static/report.js?v=5"></script>
 <script>
   window.addEventListener("DOMContentLoaded", () => {
     const report = JSON.parse(document.getElementById("report-data").textContent);
     const before = JSON.parse(document.getElementById("before-data").textContent);
-    window.renderReport(report, document.getElementById("report"), { before });
+    window.renderReport(report, document.getElementById("report"), { before, recheck: "{{ check.id }}" });
     const fixed = document.getElementById("fixed-data");
     if (fixed) {
       document.getElementById("fixed-text").innerHTML = DOMPurify.sanitize(marked.parse(JSON.parse(fixed.textContent)));

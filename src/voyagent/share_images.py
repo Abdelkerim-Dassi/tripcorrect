@@ -169,32 +169,53 @@ def og_card(plan: dict) -> bytes:
     return _png(image)
 
 
-def _verdict(summary: dict) -> str:
-    problems, warnings = summary.get("problems", 0), summary.get("warnings", 0)
-    if problems:
-        return f"{problems} problem{'s' if problems != 1 else ''} found"
-    if warnings:
-        return f"{warnings} thing{'s' if warnings != 1 else ''} to double-check"
-    return "No problems found"
+_CARD_WORDS = {
+    "en": {
+        "title": "Itinerary check", "by": "prepared by {name}", "trip": "Trip plan", "clean": "No problems found",
+        "problems": ("{n} problem found", "{n} problems found"),
+        "warnings": ("{n} thing to double-check", "{n} things to double-check"),
+        "found": "{found} of {places} places found on the map", "hours": "opening days checked for {n}",
+    },
+    "fr": {
+        "title": "Vérification du voyage", "by": "préparée par {name}", "trip": "Programme de voyage",
+        "clean": "Aucun problème relevé",
+        "problems": ("{n} problème relevé", "{n} problèmes relevés"),
+        "warnings": ("{n} point à vérifier", "{n} points à vérifier"),
+        "found": "{found} lieux sur {places} trouvés sur la carte", "hours": "jours d'ouverture vérifiés pour {n}",
+    },
+}
 
 
-def report_card(report: dict, prepared_by: str = "") -> bytes:
-    """Link preview for a shared itinerary check: the verdict in one glance."""
+def _verdict(summary: dict, words: dict) -> str:
+    for kind in ("problems", "warnings"):
+        n = summary.get(kind, 0)
+        if n:
+            return words[kind][0 if n == 1 else 1].format(n=n)
+    return words["clean"]
+
+
+def report_card(report: dict, prepared_by: str = "", branded: bool = False) -> bytes:
+    """Link preview for a shared itinerary check: the verdict in one glance.
+    On an agency's report (``branded``) the agency's name comes first."""
+    words = _CARD_WORDS.get(report.get("language") or "en", _CARD_WORDS["en"])
     summary = report.get("summary", {})
     image = _gradient(OG_SIZE)
     draw = ImageDraw.Draw(image)
-    draw.text((70, 60), "TripCorrect", font=_font(34, "bold"), fill="white")
-    label = f"Itinerary check · prepared by {prepared_by}" if prepared_by else "Itinerary check"
+    draw.text((70, 60), (prepared_by if branded else "TripCorrect")[:44], font=_font(34, "bold"), fill="white")
+    label = words["title"]
+    if prepared_by and not branded:
+        label += " · " + words["by"].format(name=prepared_by)
     draw.text((70, 104), label[:80], font=_font(24), fill=(255, 235, 245))
-    title = report.get("destination") or "Trip plan"
+    title = report.get("destination") or words["trip"]
     y = _text_block(draw, (70, 170), title, _font(76, "bold"), "white", 1060, 2, 1.1)
-    y = _text_block(draw, (70, y + 14), _verdict(summary), _font(58, "bold"), "white", 1060, 1)
-    found = summary.get("confirmed", 0) + summary.get("far", 0)
-    sub = f"{found} of {summary.get('places', 0)} places found on the map"
+    y = _text_block(draw, (70, y + 14), _verdict(summary, words), _font(58, "bold"), "white", 1060, 1)
+    sub = words["found"].format(
+        found=summary.get("confirmed", 0) + summary.get("far", 0), places=summary.get("places", 0))
     if summary.get("hours_checked"):
-        sub += f" · opening days checked for {summary['hours_checked']}"
+        sub += " · " + words["hours"].format(n=summary["hours_checked"])
     _text_block(draw, (70, y + 16), sub, _font(30), (255, 235, 245), 1060, 2)
-    draw.text((70, OG_SIZE[1] - 64), f"Check yours free · {PUBLIC_HOST}", font=_font(26), fill=(255, 235, 245))
+    if not branded:
+        draw.text((70, OG_SIZE[1] - 64), f"Check yours free · {PUBLIC_HOST}", font=_font(26), fill=(255, 235, 245))
     return _png(image)
 
 

@@ -145,7 +145,7 @@ Day 5 – Departure: Last-minute shopping at Souk El Attarine, then transfer to 
       checkedText = job.fixed_text;
       $("fixed-text").innerHTML = DOMPurify.sanitize(marked.parse(job.fixed_text));
     }
-    window.renderReport(report, $("report"), { before: job.before });
+    window.renderReport(report, $("report"), { before: job.before, recheck: checkId });
     show($("fix"), Boolean(report.fix_prompt));
     $("fix").textContent = job.fixed_text ? "🛠 Fix what's left" : "🛠 Fix it for me";
     show($("copy-fix"), Boolean(report.fix_prompt));
@@ -195,10 +195,7 @@ Day 5 – Departure: Last-minute shopping at Souk El Attarine, then transfer to 
   function ensureMap() {
     if (map) return map;
     map = L.map("map", { scrollWheelZoom: false });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 18,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map);
+    window.addBaseMap(map);
     return map;
   }
 

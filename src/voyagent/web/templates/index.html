@@ -39,6 +39,7 @@
   </div>
   <details class="more">
     <summary>Travel advisor or creator? Put your name on the report</summary>
+    <p class="muted small">Agency? <a href="/agencies">Get a page with your logo</a> where clients check their AI plan and send it to you.</p>
     <label>Your name or agency <small>(optional, shown at the top of the shared report)</small>
       <input name="prepared_by" maxlength="60" placeholder="Atlas Voyages, Tunis">
     </label>
@@ -82,7 +83,7 @@
     <li><strong>It exists.</strong> Each named place is looked up on OpenStreetMap. A place with no trace on the map or the web is flagged: AI planners do invent them.</li>
     <li><strong>It's where the plan says.</strong> A restaurant "in Kairouan" that is really 135 km away gets caught.</li>
     <li><strong>It's open that day.</strong> Museums and monuments are matched to their weekly closing day, with the source.</li>
-    <li><strong>The day fits.</strong> Driving time between a day's stops is measured on real roads, and days with too much road or too many sights are called out.</li>
+    <li><strong>The day fits.</strong> Driving time between a day's stops is estimated from the distance, and days with too much road or too many sights are called out.</li>
     <li><strong>Then it fixes it.</strong> One click rewrites the plan around the findings and checks the rewrite, so you see before and after.</li>
     <li><strong>Friday prayer and Ramadan</strong>, if you ask for them.</li>
   </ul>
@@ -184,6 +185,7 @@
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="/static/checks.js?v=3"></script>
-<script src="/static/report.js?v=4"></script>
-<script src="/static/app.js?v=5"></script>
+<script src="/static/basemap.js?v=1"></script>
+<script src="/static/report.js?v=5"></script>
+<script src="/static/app.js?v=6"></script>
 {% endblock %}

@@ -236,3 +236,68 @@ a.maps { font-size: .76rem; white-space: nowrap; font-weight: 400; }
 .feedback { margin-top: .8rem; color: var(--muted); }
 .feedback button { padding: .25rem .7rem; font-size: .82rem; margin-left: .3rem; }
 @media print { .feedback, a.maps { display: none !important; } }
+
+/* Second check, tickets */
+.changes { border: 1px solid var(--line); border-radius: 14px; padding: .6rem .9rem; margin: .7rem 0 0; font-size: .92rem; }
+.changes p { margin: .2rem 0; }
+.changes ul { margin: .1rem 0 .5rem; padding-left: 1.2rem; }
+.changes .bad { color: #c0264f; }
+.changes .ok { color: var(--ok); }
+.tickets { border-top: 1px solid var(--line); padding-top: .7rem; }
+.tickets a { margin-right: .5rem; font-size: inherit; }
+.recheck { border-top: 1px solid var(--line); padding-top: .8rem; margin-top: .8rem; }
+.recheck-row { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.recheck-row input { width: auto; margin: 0; }
+@media print { .recheck, .tickets, .ask { display: none !important; } }
+
+/* An agency's own pages: its colour replaces ours everywhere */
+body.brand {
+  --pink: color-mix(in srgb, var(--brand) 82%, #000);
+  --sunset: var(--brand);
+  --line: color-mix(in srgb, var(--brand) 16%, #e6e6e9);
+  --bg: #f7f7f8;
+  background: var(--bg);
+}
+.brand .hero { color: var(--on-brand); box-shadow: none; }
+.brand .hero::before { display: none; }
+.brand .hero h1 { text-shadow: none; margin-top: .5rem; }
+.brand .card { box-shadow: none; }
+.brand .cta, .brand button.primary, .brand .button.primary { color: var(--on-brand); box-shadow: none; }
+.brand input, .brand textarea { background: #fff; border-color: var(--line); }
+.brand input:focus, .brand textarea:focus { outline-color: color-mix(in srgb, var(--brand) 45%, #fff); }
+.brand .bar { background: color-mix(in srgb, var(--brand) 14%, #fff); }
+.logo { max-height: 72px; max-width: 240px; background: #fff; border-radius: 12px; padding: .45rem .7rem; }
+.agency-name { font-weight: 600; font-size: 1.15rem; }
+.ask { border: 2px solid var(--pink); }
+.ask-direct { margin: .8rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem; }
+.ask-direct:empty { display: none; }
+.sent { font-weight: 600; color: var(--ok); }
+label.check span { flex: 1; }
+
+/* For travel agencies */
+.lang-switch { text-align: right; margin: 0 0 .5rem; font-size: .9rem; }
+.proof { text-align: center; font-size: 1.05rem; margin: 1.2rem auto 1.4rem; max-width: 36rem; line-height: 1.5; }
+.steps { margin: .2rem 0 1rem; padding-left: 1.4rem; display: grid; gap: .9rem; }
+.steps li::marker { font-weight: 700; color: var(--pink); }
+.steps strong { display: block; }
+
+/* Dashboard */
+.desk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .8rem; margin-bottom: 1rem; }
+.desk h1 { font-family: "Playfair Display", serif; margin: 0; font-size: 1.9rem; }
+.desk-head p { margin: .2rem 0 0; }
+.welcome { border: 2px solid var(--ok); }
+.page-link { font-size: 1.05rem; overflow-wrap: anywhere; margin: .2rem 0 .7rem; }
+.desk .card .actions { margin-bottom: 0; }
+.count { font: 600 .85rem "Poppins", sans-serif; color: var(--pink); }
+.rows { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .7rem; }
+.rows > li { border: 1px solid var(--line); border-radius: 14px; padding: .75rem .9rem; background: #fffdfc; }
+.rows > li.due { border-color: #f59e0b; background: #fffaf0; }
+.rows pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .88rem; max-height: 18rem; overflow-y: auto; margin: .5rem 0; }
+.row-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; }
+.row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin-top: .5rem; font-size: .88rem; }
+.row-actions button:not(.link) { padding: .3rem .8rem; }
+.inline { display: inline-flex; align-items: center; gap: .4rem; margin: 0; font-weight: 400; }
+.inline input { width: auto; margin: 0; padding: .25rem .5rem; }
+.quote { margin: .4rem 0; padding-left: .7rem; border-left: 3px solid var(--line); }
+#profile input[type="color"] { height: 2.7rem; padding: .25rem; }
+#logo-now img { max-height: 48px; vertical-align: middle; }

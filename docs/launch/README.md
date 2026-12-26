@@ -1,6 +1,6 @@
 # TripCorrect launch kit
 
-How to get TripCorrect its first users and its first paying clients, with no budget. Based on market research done in November 2026.
+How to get TripCorrect its first users and its first paying clients, with no budget. Based on market research done in November and December 2026.
 
 ## Positioning (one line, use it everywhere)
 
@@ -10,11 +10,12 @@ How to get TripCorrect its first users and its first paying clients, with no bud
 
 Be precise about this, in posts and in conversations. Overclaiming is the fastest way to lose a tool whose whole point is honesty.
 
-- **Not new:** "itinerary checker" as a name. At least three free tools use it (TripSapien, SuperTravel, Journey Planner). None of them shows traction.
+- **Not new:** "itinerary checker" as a name. At least three free tools use it (TripSapien, SuperTravel, Journey Planner), and TripProof sells the idea with an AI agent plus human local guides. None of them shows traction, and none of the pages read in December offers anything to travel agencies.
 - **Not unique to us:** free, no login, a map, a share link and an MCP endpoint. TripSapien has all five, plus closed days against your dates, public-holiday context, book-ahead flags and PDF/Doc export, from its own catalogue of 610,000 places.
 - **Not new:** turning TikToks into pins. More than 20 iOS apps do it, mostly for about $50 a year.
-- **Ours alone, as of November 2026:** an explicit **"this place is in a different city"** finding; **driving time on real roads** next to closing days in the same report (TripSapien has no routing; SuperTravel names no data source and has no map); a **one-click rewrite that is checked again**, with before and after; a **fix list to paste back into ChatGPT**; a named open data source (OpenStreetMap); and the checker and TikTok-to-plan in one free tool.
-- **New:** **Friday prayer and Ramadan flags**, and plans in **French and Arabic** for North Africa and the Middle East. No checker has them.
+- **Ours alone, as of November 2026:** an explicit **"this place is in a different city"** finding; **driving time per day** (an estimate, marked as one) next to closing days in the same report (TripSapien has no routing; SuperTravel names no data source and has no map); a **one-click rewrite that is checked again**, with before and after; a **fix list to paste back into ChatGPT**; a named open data source (OpenStreetMap); and the checker and TikTok-to-plan in one free tool.
+- **New:** **Friday prayer, Ramadan and Eid**, reports in **French**, and plans in **French and Arabic** for North Africa and the Middle East. No checker read so far has them.
+- **New:** a **page for a travel agency**, in its colours, that turns a client's AI plan into a request.
 - **Different by design:** web, no install, no login, no subscription. The top complaints about the iOS apps are surprise charges and paywalls.
 
 ### Three lines to use against the rivals
@@ -38,7 +39,7 @@ Closing-day traps that are confirmed on official pages and make good demos: Louv
 
 1. Deploy the latest code (push, then Manual Deploy on Render) and open `/healthz`: it should list `fallback_models` and `"plans_persist": true`.
 2. On Render, delete `VOYAGENT_DISCOVERY_MODEL` if it is set to `groq/openai/gpt-oss-120b`, so the fast model is used for the small jobs. Add `TAVILY_API_KEY` if you create a free Tavily account.
-3. Keep the site awake: the repository's scheduled health check (`.github/workflows/health.yml`) requests `/healthz` every 10 minutes once it is on GitHub. Confirm it runs under the repository's Actions tab. A first visitor who meets a 70-second loading screen leaves.
+3. Keep the site awake. The repository's scheduled health check is meant to run every 10 minutes, but GitHub ran it 4 to 7 hours apart in December, so the site slept. Use a free scheduler such as [cron-job.org](https://cron-job.org) to request `/healthz` every 10 minutes. A first visitor who waits half a minute for a page leaves.
 4. Run three checks yourself on itineraries you know well and read every line of the report. Fix or report anything wrong before strangers see it.
 5. Turn on the usage page (`VOYAGENT_STATS_KEY`, see "Watching what works") so you can tell which channel works.
 
@@ -127,14 +128,15 @@ The research points to one buyer who has the problem every week and already pays
 
 - 59% of US advisors use AI and 63% worry about its accuracy (Travel Weekly / Phocuswright, 2025).
 - 30% see clients arriving with AI-made itineraries to review (WeTravel, 2026).
-- They already pay $35 to $59 a month for itinerary builders (Travefy, Tern, Axus).
+- 89% of 1,600 North American advisors have had clients arrive with their own AI research, and about 1 in 10 reported outright fabrications ([Goway survey, Travelweek, November 2026](https://www.travelweek.ca/news/technology-related-travel-news/what-do-you-do-when-clients-show-up-with-ai-research-that-doesnt-add-up/)).
+- They already pay about $35 to $49 a month for itinerary builders ([Travefy](https://travefy.com/pricing), [Tern](https://tern.travel/pricing)).
 - Human itinerary reviews sell for €49 to $400 each.
 
 ### The offer
 
-> **TripCorrect Pro for advisors.** Check every itinerary before it goes to a client. Unlimited checks, and a client-ready report page with your name and logo that says "checked on <date>". $9 a month, or $19 for a team of five. Ten checks free.
+> **Your clients arrive with an AI plan. Turn it into a booking.** A page with your name and logo where clients check their plan and send it to you to fix, and a dashboard to check the trips you write yourself. 10 checks free, then $19 a month for 100 checks. No commission.
 
-What exists today: the check, the one-click fix, and a dated report page that carries the advisor's name ("Travel advisor or creator? Put your name on the report" on the form). That is enough to run a pilot for free. What Pro needs (build it only after three advisors say yes): a logo, a private list of your reports, and a client-facing PDF. Until then, give the first three advisors the free version, watch what they send to clients, and ask what is missing.
+It is built: `/agencies` in English, `/agences` in French, `/agencies/example` to show in a message. Start with a pilot, not with the price: open the plan for the first five agencies for two months (`/admin`, "Paid until"), and ask each one at the end whether they would pay $19 to keep it. Agencies choose tools that bring clients, so lead with the client page, not with the checking.
 
 ### Where to find them, free
 
@@ -149,7 +151,7 @@ Guides sell for $8 to $39 on Rexby and (formerly) Thatch, which has been absorbe
 
 ### Taking payment without a company
 
-Lemon Squeezy lists bank payouts to Tunisia, Morocco, Egypt and Algeria. Polar covers Tunisia, Egypt and Algeria. Dodo Payments covers Tunisia. Confirm with a small test payment before advertising a price. GitHub Sponsors (Tunisia, Morocco and Egypt supported) is the simplest rail for donations.
+[Polar](https://polar.sh/docs/merchant-of-record/supported-countries) lists payouts to Tunisia, Algeria and Egypt (not Morocco) and takes [5% + 50¢](https://polar.sh/docs/merchant-of-record/fees), more on non-US cards, with no monthly fee. It sells the subscription in its own name and deals with sales tax. Not confirmed: whether an individual in Tunisia passes the identity check behind its payouts, so finish that step and make one small real payment before advertising a price. Don't use Lemon Squeezy: it [takes no new sign-ups](https://www.lemonsqueezy.com/blog) and closes on 31 March 2027. When the checkout link works, set `VOYAGENT_AGENCY_CHECKOUT_URL`; when someone pays, set their date on `/admin`. GitHub Sponsors (Tunisia, Morocco and Egypt supported) is the simplest rail for donations.
 
 ## 4. Accounts and bios
 

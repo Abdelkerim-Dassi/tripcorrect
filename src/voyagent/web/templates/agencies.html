@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block lang %}{{ lang }}{% endblock %}
+{% block title %}{{ p.title }}{% endblock %}
+{% block description %}{{ p.description }}{% endblock %}
+{% block social_meta %}
+  <meta property="og:url" content="{{ public_url }}{{ p.path }}">
+  <meta property="og:image" content="{{ public_url }}/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="{{ public_url }}{{ p.path }}">
+  <link rel="alternate" hreflang="en" href="{{ public_url }}/agencies">
+  <link rel="alternate" hreflang="fr" href="{{ public_url }}/agences">
+{% endblock %}
+{% block content %}
+<p class="lang-switch"><a href="{{ p.other }}">{{ p.other_name }}</a></p>
+<header class="hero hero-small">
+  <span class="badge">{{ p.badge }}</span>
+  <h1>{{ p.headline }}</h1>
+  <p>{{ p.sub }}</p>
+</header>
+<p class="proof">{{ p.proof }}<br><a class="small" href="https://www.travelweek.ca/news/technology-related-travel-news/what-do-you-do-when-clients-show-up-with-ai-research-that-doesnt-add-up/" target="_blank" rel="noopener">{{ p.proof_source }}</a></p>
+<article class="card">
+  <ol class="steps">
+    {% for title, text in p.steps %}<li><strong>{{ title }}</strong><span>{{ text }}</span></li>{% endfor %}
+  </ol>
+  <p><a class="button" href="/agencies/example?lang={{ lang }}">{{ p.example }}</a></p>
+</article>
+<article class="card how">
+  <h2>{{ p.also_title }}</h2>
+  <ul>{% for line in p.also %}<li>{{ line }}</li>{% endfor %}</ul>
+  <p class="muted small">{{ p.limits }}</p>
+</article>
+<article class="card">
+  <h2>{{ p.price_title }}</h2>
+  <p>{{ (p.price_live if checkout_url else p.price_pilot).format(trial=trial, price=price, monthly=monthly) }}</p>
+</article>
+<form class="card" id="signup">
+  <h2>{{ p.form_title }}</h2>
+  {% if is_open %}
+  <p class="muted">{{ p.form_hint }}</p>
+  <div class="row">
+    <label>{{ p.name }}<input name="name" maxlength="60" autocomplete="organization" required></label>
+    <label>{{ p.email }} <small>({{ p.email_hint }})</small><input type="email" name="email" maxlength="120" autocomplete="email" required></label>
+  </div>
+  <div class="row">
+    <label>{{ p.whatsapp }} <small>({{ p.optional }}, {{ p.whatsapp_hint }})</small><input type="tel" name="whatsapp" maxlength="30" placeholder="+216 20 123 456"></label>
+    <label>{{ p.website }} <small>({{ p.optional }})</small><input name="website" maxlength="200" placeholder="www.…"></label>
+  </div>
+  <label>{{ p.language }}
+    <select name="language"><option value="en">English</option><option value="fr" {% if lang == "fr" %}selected{% endif %}>Français</option></select>
+  </label>
+  <label class="check"><input type="checkbox" name="accept" required> <span>{{ p.accept | safe }}</span></label>
+  <button class="cta">{{ p.go }}</button>
+  <p class="error" hidden></p>
+  {% else %}
+  <p>{{ p.closed }}</p>
+  {% endif %}
+</form>
+{% endblock %}
+{% block footer %}
+{% if lang == "fr" %}
+<footer class="foot">
+  TripCorrect · gratuit et open source ·
+  lieux recherchés sur <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
+  <a href="/privacy">Confidentialité</a> · <a href="/terms">Conditions</a> (en anglais) ·
+  <a href="{{ contact_url }}" target="_blank" rel="noopener">Signaler un problème</a>
+</footer>
+{% else %}{{ super() }}{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  const form = document.getElementById("signup");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const [button, error] = [form.querySelector("button"), form.querySelector(".error")];
+    button.disabled = true;
+    error.hidden = true;
+    try {
+      const res = await fetch("/api/agencies", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.elements.name.value, email: form.email.value, whatsapp: form.whatsapp.value,
+          website: form.website.value, language: form.language.value, accept: form.accept.checked,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : {{ p.network | tojson }});
+      location.href = `/agency#key=${data.key}&new`;
+    } catch (err) {
+      error.textContent = err instanceof TypeError ? {{ p.network | tojson }} : err.message;
+      error.hidden = false;
+      button.disabled = false;
+    }
+  });
+</script>
+{% endblock %}

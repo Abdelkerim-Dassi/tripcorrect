@@ -8,8 +8,11 @@ day. Everything after that is looked up, not generated:
 2. a place found far from that town is flagged (wrong place, or a long detour);
 3. sights get their weekly closing days (OpenStreetMap, or published hours
    found by search), and a visit on a closed weekday is flagged;
-4. the straight-line distance a day covers and the number of sights in it are
-   measured against what a day can hold.
+4. the driving a day needs and the number of sights in it are measured against
+   what a day can hold.
+
+A finished report can be checked again (:func:`recheck`) with new dates or
+closer to departure, without reading the itinerary a second time.
 
 The result says what was checked and what was not, in counts, so the page
 never claims more than the check did.
@@ -21,12 +24,12 @@ import logging
 import re
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import date, timedelta
 from textwrap import dedent
 from typing import Callable
 
-from voyagent import config, holidays, hours, routes, storage
+from voyagent import config, holidays, hours, report_text, routes, storage
 from voyagent.llm import complete, complete_json
 from voyagent.places import NEAR_KM, Place, distance_km, geocode, verify_place
 from voyagent.plan_text import split_days
@@ -46,9 +49,6 @@ MAX_HOURS_LOOKUPS = 8
 MAX_WEB_LOOKUPS = 5
 #: A place this far from the day's town is a detour or the wrong place.
 FAR_KM = NEAR_KM
-#: Straight-line kilometres between a day's stops before the day is "long"
-#: (used when the routing server can't give a driving time).
-LONG_DAY_KM = 120
 #: Days whose stops are at least this far apart get a real driving time.
 ROUTE_FROM_KM = 30
 #: Minutes of driving in one day before the day is "long".
@@ -336,79 +336,55 @@ def _day_dates(days: list[dict], start: date | None) -> None:
         day["weekday"] = f"{when:%A}" if when else ""
 
 
-def _join(names: list[str]) -> str:
-    return ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1]
-
-
 def _issues(days: list[dict], stops: list[Stop], start: date | None, halal: bool,
-            country: str) -> list[Issue]:
+            country: str, lang: str = "en") -> list[Issue]:
     found: list[Issue] = []
     by_day = {d["number"]: d for d in days}
+
+    def add(level: str, kind: str, key: str, day: int | None = None, stop: str = "",
+            source: str = "", **values) -> None:
+        title, detail = report_text.finding(lang, key, day=day, **values)
+        found.append(Issue(level, kind, title, detail, day, stop, source))
+
+    def counted(key: str, names: list[str]) -> str:
+        return f"{key}_{'many' if len(names) > 1 else 'one'}"
+
+    def join(names: list[str]) -> str:
+        return report_text.join(lang, names)
 
     # Closed on the day it is scheduled (or, without dates, a day to watch).
     for stop in stops:
         day = by_day.get(stop.day, {})
         if stop.moved_from is not None:
-            found.append(Issue(
-                "note", "moved", f"{stop.name} was moved to Day {stop.day}",
-                f"It was on Day {stop.moved_from}, when it is closed "
-                f"({_join(stop.closed_days)}).", stop.day, stop.name, stop.hours_source,
-            ))
+            add("note", "moved", "moved", stop.day, stop.name, stop.hours_source, name=stop.name,
+                before=stop.moved_from,
+                closed=join([report_text.weekday(lang, d) for d in stop.closed_days]))
         elif stop.closed_days and day.get("weekday") in stop.closed_days:
-            found.append(Issue(
-                "problem", "closed", f"{stop.name} is closed on {day['weekday']}s",
-                f"The plan puts it on Day {stop.day}, a {day['weekday']}."
-                + (f" Usual hours: {stop.hours}." if stop.hours else "")
-                + " Move it to another day.", stop.day, stop.name, stop.hours_source,
-            ))
+            add("problem", "closed", "closed", stop.day, stop.name, stop.hours_source, name=stop.name,
+                weekday=report_text.weekday(lang, day["weekday"]),
+                hours=report_text.phrase(lang, "usual_hours", hours=report_text.opening_hours(lang, stop.hours)) if stop.hours else "")
         elif stop.closed_days and not start:
-            found.append(Issue(
-                "note", "closing_day", f"{stop.name} is closed on {_join([d + 's' for d in stop.closed_days])}",
-                f"It is on Day {stop.day}. Add your first day above and we'll check the weekday for you.",
-                stop.day, stop.name, stop.hours_source,
-            ))
+            add("note", "closing_day", "closing_day", stop.day, stop.name, stop.hours_source,
+                name=stop.name, closed=report_text.on_weekdays(lang, stop.closed_days))
 
     # Found, but far from where the day is set.
     for stop in stops:
         if stop.status != "far":
             continue
-        where = f"The map puts it in {stop.where}. " if stop.where else ""
-        found.append(Issue(
-            "problem" if stop.kind in ("food", "stay") else "warning", "far",
-            f"{stop.name} is about {stop.distance_km} km from {stop.city}",
-            where + (
-                "A meal or a bed that far away usually means the plan named the wrong place."
-                if stop.kind in ("food", "stay")
-                else f"Either the plan means a different place, or this is a long detour for Day {stop.day}."
-            ), stop.day, stop.name,
-        ))
+        service = stop.kind in ("food", "stay")
+        add("problem" if service else "warning", "far", "far_service" if service else "far_sight",
+            stop.day, stop.name, name=stop.name, km=stop.distance_km, city=stop.city,
+            where=report_text.phrase(lang, "map_puts_it", where=stop.where) if stop.where else "")
 
     # Not on the map: no trace anywhere, seen on the web only, or not searched.
     for stop in stops:
         if stop.status == "no_trace":
-            found.append(Issue(
-                "problem", "no_trace", f"No trace of {stop.name}",
-                f"It is not on the map near {stop.city or 'the destination'} and a web search for the "
-                "exact name found nothing. AI planners do invent places: confirm it exists before "
-                f"Day {stop.day} depends on it.", stop.day, stop.name,
-            ))
-    unmapped = [s.name for s in stops if s.status == "web"]
-    if unmapped:
-        found.append(Issue(
-            "note", "web_only",
-            f"{len(unmapped)} place{'s' if len(unmapped) > 1 else ''} found online but not on the map",
-            f"{_join(unmapped)}. Probably real, but we couldn't check where "
-            f"{'they are' if len(unmapped) > 1 else 'it is'}, so distances for "
-            f"{'them' if len(unmapped) > 1 else 'it'} aren't counted.",
-        ))
-    unsearched = [s.name for s in stops if s.status == "not_found"]
-    if unsearched:
-        found.append(Issue(
-            "warning", "not_found",
-            f"{len(unsearched)} place{'s' if len(unsearched) > 1 else ''} couldn't be found on the map",
-            f"{_join(unsearched)}. The name may be misspelled or translated, or the place may not "
-            "exist. Search for each before you count on it.",
-        ))
+            add("problem", "no_trace", "no_trace", stop.day, stop.name, name=stop.name,
+                city=stop.city or report_text.phrase(lang, "the_destination"))
+    for status, level, kind in (("web", "note", "web_only"), ("not_found", "warning", "not_found")):
+        names = [s.name for s in stops if s.status == status]
+        if names:
+            add(level, kind, counted(kind, names), names=join(names), count=len(names))
 
     # Days that cover too much ground or hold too many sights.
     for day in days:
@@ -417,57 +393,38 @@ def _issues(days: list[dict], stops: list[Stop], start: date | None, halal: bool
             if s.day == day["number"] and s.lat is not None
             and not (s.status == "far" and s.kind in ("food", "stay"))
         ]
-        total = sum(
-            distance_km(a, b) for a, b in zip(path, path[1:])  # type: ignore[arg-type]
-        )
-        road = routes.drive([(s.lat, s.lon) for s in path]) if total >= ROUTE_FROM_KM else None
+        points = [(s.lat, s.lon) for s in path]
+        names = [s.name for s in path]
+        town = (day.get("lat"), day.get("lon"))
+        if points and town[0] is not None and all(s.status == "far" for s in path):
+            # Everything found that day is far from its town, which is on the
+            # road too: count it once, at the nearer end of the route.
+            at_start = routes.leg_km(town, points[0]) < routes.leg_km(town, points[-1])
+            points.insert(0 if at_start else len(points), town)
+            names.insert(0 if at_start else len(names), day["city"])
+        total = sum(routes.leg_km(a, b) for a, b in zip(points, points[1:]))
+        road = routes.drive(points) if total >= ROUTE_FROM_KM else None
         day["drive_km"] = road["km"] if road else None
         day["drive_minutes"] = road["minutes"] if road else None
-        route = " → ".join(s.name for s in path)
+        day["drive_estimated"] = bool(road and road.get("estimated"))
         if road and road["minutes"] >= LONG_DRIVE_MINUTES:
-            found.append(Issue(
-                "warning", "long_day",
-                f"Day {day['number']} is about {routes.hours_minutes(road['minutes'])} of driving",
-                f"{route}: about {road['km']} km by road, before any return trip, stops or traffic. "
-                "Drop a stop or split the day.", day["number"],
-            ))
-        elif not road and total >= LONG_DAY_KM:
-            found.append(Issue(
-                "warning", "long_day", f"Day {day['number']} covers about {round(total)} km between stops",
-                f"{route}. That is the straight-line distance; roads are "
-                "longer, so most of this day is spent travelling.", day["number"],
-            ))
+            add("warning", "long_day", "long_day_estimated" if road.get("estimated") else "long_day",
+                day["number"], time=routes.hours_minutes(road["minutes"]), km=road["km"],
+                route=" → ".join(names))
         sights = [s for s in stops if s.day == day["number"] and s.kind == "sight"]
         if len(sights) >= PACKED_SIGHTS:
-            found.append(Issue(
-                "warning", "packed", f"Day {day['number']} lists {len(sights)} sights",
-                "Three or four is what fits in a day once travel, queues and meals are counted.",
-                day["number"],
-            ))
+            add("warning", "packed", "packed", day["number"], count=len(sights))
 
     # Tickets that sell out, and public holidays.
-    book = list(dict.fromkeys(
-        s.name for s in stops
-        if s.kind == "sight" and any(key in _fold(f"{s.name} {s.local_name}") for key in _BOOK_AHEAD)
-    ))
+    book = list(dict.fromkeys(s.name for s in stops if _needs_booking(s)))
     if book:
-        found.append(Issue(
-            "note", "book_ahead", f"Book ahead: {_join(book)}",
-            f"{'These usually need' if len(book) > 1 else 'This usually needs'} a timed ticket bought in "
-            "advance, and popular slots sell out days or weeks before. Buy on the official site before "
-            "you fix the rest of the day around it.",
-        ))
-    if start and country:
-        for day in days:
-            when = day.get("date") or ""
-            name = holidays.public_holidays(country, int(when[:4])).get(when) if when else None
-            day["holiday"] = name or ""
-            if name:
-                found.append(Issue(
-                    "note", "holiday", f"Day {day['number']} is a public holiday: {name}",
-                    "Museums, shops and public transport often close or keep reduced hours. Check each "
-                    "sight's opening times for that date.", day["number"],
-                ))
+        add("note", "book_ahead", counted("book_ahead", book), names=join(book))
+    for day in days:
+        when = day.get("date") or ""
+        name = holidays.public_holidays(country, int(when[:4]), lang).get(when) if when and country else None
+        day["holiday"] = name or ""
+        if name:
+            add("note", "holiday", "holiday", day["number"], name=name)
 
     # Fridays and Ramadan.
     for day in days:
@@ -475,38 +432,28 @@ def _issues(days: list[dict], stops: list[Stop], start: date | None, halal: bool
             continue
         mosques = [s.name for s in stops if s.day == day["number"] and _MOSQUE.search(s.name)]
         if mosques:
-            found.append(Issue(
-                "note", "friday", f"Day {day['number']} is a Friday",
-                f"{_join(mosques)}: mosques usually close to visitors around the midday prayer on "
-                "Fridays. Go early or late.", day["number"],
-            ))
+            add("note", "friday", "friday_mosque", day["number"], names=join(mosques))
         elif halal:
-            found.append(Issue(
-                "note", "friday", f"Day {day['number']} is a Friday",
-                "Keep about 12:00 to 14:00 free for the Friday prayer, and expect some shops and "
-                "sites to pause around it.", day["number"],
-            ))
+            add("note", "friday", "friday", day["number"])
     if start and days and country in _RAMADAN_COUNTRIES:
         try:
             ramadan = ramadan_days(start, start + timedelta(days=max(d["number"] for d in days) - 1))
-        except Exception:  # calendar lookup failed: say nothing rather than guess
+        except Exception:  # outside the calendar's range: say nothing rather than guess
             ramadan = []
         if ramadan:
-            found.append(Issue(
-                "note", "ramadan", "This trip falls in Ramadan",
-                f"{ramadan[0]:%d %B} to {ramadan[-1]:%d %B %Y} (calculated; the local start can differ "
-                "by a day). Many restaurants close in daylight and sites keep shorter hours, so "
-                "confirm each day's opening times.",
-            ))
+            add("note", "ramadan", "ramadan", first=report_text.day_month(lang, ramadan[0]),
+                last=report_text.day_month(lang, ramadan[-1], year=True))
 
     if not start and any(s.kind == "sight" for s in stops):
-        found.append(Issue(
-            "note", "no_dates", "Closing days weren't matched to weekdays",
-            "Add the first day of your trip and run the check again to see which visits fall on a "
-            "day the place is closed.",
-        ))
+        add("note", "no_dates", "no_dates")
     order = {"problem": 0, "warning": 1, "note": 2}
     return sorted(found, key=lambda i: (order[i.level], i.day or 0))
+
+
+def _needs_booking(stop: Stop) -> bool:
+    return stop.kind == "sight" and any(
+        key in _fold(f"{stop.name} {stop.local_name}") for key in _BOOK_AHEAD
+    )
 
 
 def _summary(stops: list[Stop], issues: list[Issue]) -> dict:
@@ -526,7 +473,7 @@ def _summary(stops: list[Stop], issues: list[Issue]) -> dict:
     }
 
 
-def _fix_prompt(issues: list[Issue]) -> str:
+def _fix_prompt(issues: list[Issue], lang: str = "en") -> str:
     """A message to paste back into the assistant that wrote the plan."""
     lines = [
         f"{n}. {i.title}. {i.detail}".strip()
@@ -534,27 +481,27 @@ def _fix_prompt(issues: list[Issue]) -> str:
     ]
     if not lines:
         return ""
-    return (
-        "An independent check of this itinerary against OpenStreetMap and published opening "
-        "hours found these problems. Please fix them and keep everything else the same:\n\n"
-        + "\n".join(lines)
-        + "\n\nFor each restaurant or hotel you keep, give its exact address so I can verify it."
-    )
+    return "\n\n".join((
+        report_text.phrase(lang, "fix_intro"), "\n".join(lines), report_text.phrase(lang, "fix_outro"),
+    ))
 
 
 def _result(destination: str, start: date | None, halal: bool, days: list[dict],
-            stops: list[Stop], country: str, notes: list[str]) -> dict:
+            stops: list[Stop], country: str, notes: list[str], lang: str = "en") -> dict:
     _day_dates(days, start)
-    issues = _issues(days, stops, start, halal, country)
+    issues = _issues(days, stops, start, halal, country, lang)
     return {
         "destination": destination,
+        "country": country,
+        "language": lang,
         "start_date": start.isoformat() if start else "",
         "halal": halal,
         "days": days,
-        "stops": [asdict(s) for s in stops],
+        "stops": [{**asdict(s), "book_ahead": _needs_booking(s),
+                   "hours_text": report_text.opening_hours(lang, s.hours)} for s in stops],
         "issues": [asdict(i) for i in issues],
         "summary": _summary(stops, issues),
-        "fix_prompt": _fix_prompt(issues),
+        "fix_prompt": _fix_prompt(issues, lang),
         "notes": notes,
     }
 
@@ -563,28 +510,25 @@ def _result(destination: str, start: date | None, halal: bool, days: list[dict],
 
 
 def _run(text: str, start: date | None, halal: bool, destination: str,
-         on_progress: Progress | None, max_stops: int):
+         on_progress: Progress | None, max_stops: int, lang: str = "en"):
     text = (text or "").strip()
     if len(text) < 40:
-        raise ReviewError("Paste the itinerary itself: the day-by-day plan with its places.")
+        raise ReviewError(report_text.phrase(lang, "too_short"))
     notes = []
     if len(text) > MAX_TEXT_CHARS:
-        notes.append(f"Only the first {MAX_TEXT_CHARS:,} characters were read.")
+        notes.append(report_text.phrase(lang, "only_first_chars", count=f"{MAX_TEXT_CHARS:,}"))
     progress = on_progress or (lambda *_a: None)
     progress(0, 0, "Reading the itinerary")
     try:
         data = _extract(text, destination)
     except Exception as exc:
-        raise ReviewError("The AI step is busy right now. Please try again in a minute.") from exc
+        raise ReviewError(report_text.phrase(lang, "busy")) from exc
     destination = destination.strip() or str(data.get("destination") or "").strip()
     days, stops, trimmed = _parse_days(data, destination, max_stops)
     if not stops:
-        raise ReviewError(
-            "We couldn't find named places in this text. Paste a day-by-day plan that names "
-            "the sights, restaurants or towns."
-        )
+        raise ReviewError(report_text.phrase(lang, "no_places"))
     if trimmed:
-        notes.append(f"Long itinerary: the first {len(stops)} places were checked, spread over every day.")
+        notes.append(report_text.phrase(lang, "trimmed", count=len(stops)))
     if start is None:
         try:
             start = date.fromisoformat(str(data.get("start_date") or ""))
@@ -618,6 +562,10 @@ def _run(text: str, start: date | None, halal: bool, destination: str,
         progress(len(stops), len(stops), "Checking opening days")
     _web_trace(stops, destination)
     _check_hours(stops, located, destination)
+    for day in days:  # looked up already with the day's places, so cached
+        town = geocode(day["city"]) if day["city"] else None
+        if town is not None and town.is_city:
+            day["lat"], day["lon"] = town.lat, town.lon
     anchor = geocode(destination) if destination else None
     country = anchor.country_code if anchor else next(
         (p.country_code for p in located.values()), ""
@@ -626,29 +574,100 @@ def _run(text: str, start: date | None, halal: bool, destination: str,
 
 
 def run(text: str, start: date | None = None, halal: bool = False, destination: str = "",
-        on_progress: Progress | None = None, max_stops: int = MAX_STOPS) -> dict:
-    """Check an itinerary; returns the report as a plain dict.
+        on_progress: Progress | None = None, max_stops: int = MAX_STOPS, lang: str = "en") -> dict:
+    """Check an itinerary; returns the report as a plain dict, written in ``lang``.
 
     Raises :class:`ReviewError` (with a message for the user) when the text
     can't be read as an itinerary.
     """
+    lang = report_text.language(lang)
     destination, start, days, stops, country, notes = _run(
-        text, start, halal, destination, on_progress, max_stops
+        text, start, halal, destination, on_progress, max_stops, lang
     )
-    return _result(destination, start, halal, days, stops, country, notes)
+    return _result(destination, start, halal, days, stops, country, notes, lang)
+
+
+def recheck(report: dict, start: date | None = None, refresh_hours: bool = False,
+            on_progress: Progress | None = None) -> dict:
+    """Check a finished report again, for new dates or closer to departure.
+
+    The itinerary is not read again (its text isn't kept) and the places keep
+    their position. Closing days are matched to ``start`` (default: the same
+    dates); with ``refresh_hours`` they are also looked up again. The result
+    carries ``changes``: what is new and what is gone since the old report.
+    """
+    progress = on_progress or (lambda *_a: None)
+    lang = report_text.language(report.get("language") or "en")
+    known = {f.name for f in fields(Stop)}
+    stops = [Stop(**{k: v for k, v in s.items() if k in known}) for s in report.get("stops", [])]
+    for stop in stops:
+        stop.moved_from = None  # a move belongs to the plan it was made in
+    if not stops:
+        raise ReviewError(report_text.phrase(lang, "no_places"))
+    days = [{"number": d["number"], "city": d.get("city", ""), "lat": d.get("lat"), "lon": d.get("lon")}
+            for d in report.get("days", [])]
+    destination = report.get("destination") or ""
+    if start is None:
+        try:
+            start = date.fromisoformat(report.get("start_date") or "")
+        except ValueError:
+            start = None
+    if refresh_hours:
+        _refresh_hours(stops, destination, progress)
+    country = report.get("country") or ""
+    if not country and destination:  # reports made before the country was kept
+        anchor = geocode(destination)
+        country = anchor.country_code if anchor else ""
+    fresh = _result(destination, start, bool(report.get("halal")), days, stops, country,
+                    [report_text.phrase(lang, "recheck_note")], lang)
+    fresh["changes"] = _changes(report.get("issues", []), fresh["issues"])
+    return fresh
+
+
+def _refresh_hours(stops: list[Stop], destination: str, progress: Progress) -> None:
+    """Look closing days up again. What was known stays when nothing newer is found."""
+    before = {id(s): (s.hours, s.closed_days, s.hours_source, s.hours_status) for s in stops}
+    sights = [s for s in stops if s.kind == "sight" and s.lat is not None][:MAX_HOURS_LOOKUPS]
+    located: dict[str, Place] = {}
+    for index, stop in enumerate(sights):
+        progress(index, len(sights), stop.name)
+        city = stop.city or destination
+        storage.delete("hours", hours._cache_key(stop.name, city))
+        place = verify_place(stop.name, city)
+        if place is not None:
+            located[stop.name] = place
+    progress(len(sights), len(sights), "Checking opening days")
+    _check_hours(stops, located, destination)
+    for stop in stops:
+        if stop.hours_status != "ok" and before[id(stop)][3] == "ok":
+            stop.hours, stop.closed_days, stop.hours_source, stop.hours_status = before[id(stop)]
+
+
+def _changes(old: list[dict], new: list[dict]) -> dict:
+    """What a second check found that the first didn't, and the other way round."""
+    def keyed(issues: list[dict]) -> dict:
+        return {(i["kind"], i.get("day"), i.get("stop")): i["title"] for i in issues
+                if i["kind"] not in ("no_dates", "closing_day")}
+
+    was, now = keyed(old), keyed(new)
+    return {
+        "new": [title for key, title in now.items() if key not in was],
+        "gone": [title for key, title in was.items() if key not in now],
+    }
 
 
 def check_plan(plan: str, city: str, travel_dates: str, halal: bool = False,
-               on_progress: Progress | None = None) -> tuple[str, dict | None]:
+               on_progress: Progress | None = None, lang: str = "en") -> tuple[str, dict | None]:
     """Check a plan TripCorrect just wrote, and move visits off closed days.
 
     Returns the (possibly corrected) plan and its report. Never raises: if the
     check fails the plan comes back unchanged with no report.
     """
+    lang = report_text.language(lang)
     try:
         parsed = parse_date_range(travel_dates)
         destination, start, days, stops, country, notes = _run(
-            plan, parsed[0] if parsed else None, halal, city, on_progress, max_stops=22
+            plan, parsed[0] if parsed else None, halal, city, on_progress, max_stops=22, lang=lang
         )
         _day_dates(days, start)
         weekday = {d["number"]: d["weekday"] for d in days}
@@ -680,7 +699,7 @@ def check_plan(plan: str, city: str, travel_dates: str, halal: bool = False,
                             "so it was replaced in the plan. The replacement was not checked."
                         )
             plan = hours._warn(plan, hours._conflicts(sections, checks))
-        return plan, _result(destination, start, halal, days, stops, country, notes)
+        return plan, _result(destination, start, halal, days, stops, country, notes, lang)
     except Exception as exc:  # the check is a bonus, never a failure point
         log.warning("Plan check failed: %s", exc)
         return plan, None

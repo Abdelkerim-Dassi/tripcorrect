@@ -12,6 +12,7 @@ Routes:
 - ``/api/checks``       start an itinerary check; poll ``/api/checks/{id}``
 - ``/api/discover``     TikTok-inspired spots for a destination (seconds)
 - ``/api/plans``        start a plan (a minute or two); poll ``/api/plans/{id}``
+- ``/agencies``         the plan for travel agencies; their pages are in ``agency_routes``
 - ``/mcp``              the TripCorrect MCP server (streamable HTTP)
 """
 
@@ -37,10 +38,12 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 from voyagent import closed_days as known_sights
-from voyagent import config, content, exports, limits, share_images, social, stats, storage
+from voyagent import agencies, config, content, exports, limits, report_text, share_images, social, stats, storage
 from voyagent.config import MissingConfigError, validate_env
 from voyagent.jobs import LANGUAGES, PHASES, CheckJob, PlanJob
 from voyagent.mcp_server import mcp
+from voyagent.web import agency_routes
+from voyagent.web.wording import AGENCY_PAGE
 
 _HERE = Path(__file__).resolve().parent
 #: Plans are heavy; cap how many run at once on a small free host.
@@ -55,6 +58,13 @@ CONTACT_URL = os.environ.get(
 )
 #: Set this to a secret word to turn on the usage page at /stats?key=<word>.
 STATS_KEY = os.environ.get("VOYAGENT_STATS_KEY", "")
+#: Optional affiliate link for tickets and tours, with {query} where the
+#: search words go. Copy it from a partner account (Viator, GetYourGuide, ...).
+#: Links built from it are labelled as affiliate links, and never appear on an
+#: agency's pages.
+TICKETS_URL = os.environ.get("VOYAGENT_TICKETS_URL", "").strip()
+if not (TICKETS_URL.startswith("https://") and "{query}" in TICKETS_URL):
+    TICKETS_URL = ""
 MAX_DISCOVER_CITIES = 3
 MAX_CHECK_CHARS = 20000
 #: Finished jobs stay in memory this long; after that they are read from storage.
@@ -138,12 +148,19 @@ def _load(kind: str, jobs: dict, job_id: str) -> dict | None:
         job = jobs.get(job_id)
     if job is not None:
         data = job.to_dict()
-        if job.status == "done" and job.id not in _saved:
-            storage.save(kind, job.id, data)
-            _saved.add(job.id)
-            stats.hit("plan_done" if kind == "plans" else "check_done")
+        _keep(kind, job, data)
         return data
     return storage.load(kind, job_id)
+
+
+def _keep(kind: str, job: PlanJob | CheckJob, data: dict) -> None:
+    """Write a finished job to storage, once."""
+    with _jobs_lock:
+        if job.status != "done" or job.id in _saved:
+            return
+        _saved.add(job.id)
+    storage.save(kind, job.id, data)
+    stats.hit("plan_done" if kind == "plans" else "check_done")
 
 
 def _load_plan(job_id: str) -> dict | None:
@@ -209,6 +226,15 @@ def _new_check(job: CheckJob) -> dict:
         if active >= MAX_ACTIVE_CHECKS:
             raise HTTPException(429, "TripCorrect is checking other trips right now. Please try again in a minute.")
         _checks[job.id] = job
+    after = job.on_finish
+
+    def finish(done: CheckJob) -> None:
+        # Stored as soon as it is ready: nobody may be polling any more.
+        _keep("reviews", done, done.to_dict())
+        if after is not None:
+            after(done)
+
+    job.on_finish = finish
     return job.start().to_dict()
 
 
@@ -252,7 +278,28 @@ def start_fix(job_id: str, req: FixRequest, request: Request) -> dict:
     return _new_check(CheckJob(
         text, start, bool(report.get("halal")), str(report.get("destination") or "")[:80],
         prepared_by=str(data.get("prepared_by") or ""), fix_of=report,
+        language=report.get("language") or "en", agency=str(data.get("agency") or ""),
     ))
+
+
+@app.post("/api/checks/{job_id}/recheck", status_code=202)
+def start_recheck(job_id: str, req: agency_routes.Recheck, request: Request) -> dict:
+    """Check a finished report again, for new dates or closer to departure."""
+    data = _finished_check(job_id)
+    _limit("recheck", request, limits.RECHECKS_PER_IP)
+    if job_id == "example":  # its hours ship with the app: don't spend searches on it
+        data = {**data, "created": time.time()}
+    stats.hit("recheck_started")
+    return _new_check(CheckJob(
+        "", req.start, prepared_by=str(data.get("prepared_by") or ""), recheck_of=data,
+        language=data["report"].get("language") or "en", agency=str(data.get("agency") or ""),
+    ))
+
+
+@app.post("/api/ticket-click", status_code=204)
+def ticket_click() -> None:
+    """Counts clicks on ticket links. Only the count is kept."""
+    stats.hit("ticket_click")
 
 
 @app.post("/api/feedback")
@@ -269,7 +316,7 @@ def check_status(job_id: str) -> dict:
     data = _load_check(job_id)
     if data is None:
         raise HTTPException(404, "Check not found.")
-    return data
+    return {k: v for k, v in data.items() if k != "replaces"}
 
 
 @app.post("/api/discover")
@@ -361,6 +408,7 @@ def _page(request: Request, name: str, **context) -> HTMLResponse:
         {
             "support_url": SUPPORT_URL,
             "contact_url": CONTACT_URL,
+            "tickets_url": TICKETS_URL,
             "public_url": _public_url(request),
             **context,
         },
@@ -401,6 +449,14 @@ def privacy(request: Request):
     return _page(request, "privacy.html")
 
 
+@app.get("/terms", response_class=HTMLResponse)
+def terms(request: Request):
+    return _page(
+        request, "terms.html", price=agency_routes.PRICE,
+        trial=agencies.TRIAL_CHECKS, monthly=agencies.MONTHLY_CHECKS,
+    )
+
+
 @app.get("/closed-days", response_class=HTMLResponse)
 def closed_days(request: Request):
     return _page(
@@ -420,8 +476,9 @@ def usage(request: Request, key: str = ""):
 def robots(request: Request) -> str:
     # Reports and plans are shared by link; they are not for search engines.
     return (
-        "User-agent: *\nAllow: /$\nAllow: /check/\nAllow: /c/example\nAllow: /closed-days\nAllow: /privacy\n"
+        "User-agent: *\nAllow: /$\nAllow: /check/\nAllow: /c/example\nAllow: /closed-days\nAllow: /agencies\nAllow: /agences\nAllow: /privacy\nAllow: /terms\n"
         "Disallow: /p/\nDisallow: /c/\nDisallow: /api/\nDisallow: /mcp\nDisallow: /stats\n"
+        "Disallow: /a/\nDisallow: /agency$\nDisallow: /admin\n"
         f"Sitemap: {_public_url(request)}/sitemap.xml\n"
     )
 
@@ -429,7 +486,7 @@ def robots(request: Request) -> str:
 @app.get("/sitemap.xml")
 def sitemap(request: Request) -> Response:
     base = _public_url(request)
-    urls = "".join(f"<url><loc>{base}{path}</loc></url>" for path in ("/", *(f"/check/{key}" for key in ASSISTANTS), "/c/example", "/closed-days", "/privacy"))
+    urls = "".join(f"<url><loc>{base}{path}</loc></url>" for path in ("/", *(f"/check/{key}" for key in ASSISTANTS), "/c/example", "/closed-days", "/agencies", "/agences", "/privacy", "/terms"))
     return Response(
         f'<?xml version="1.0" encoding="UTF-8"?>'
         f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
@@ -459,21 +516,33 @@ def _finished_check(job_id: str) -> dict:
 def shared_check(request: Request, job_id: str):
     data = _finished_check(job_id)
     stats.hit("report_view")
+    checked = date.fromtimestamp(data.get("created") or time.time())
+    profile = agencies.get(data.get("agency") or "")
+    if profile is not None:
+        lang = data["report"].get("language") or "en"
+        starts = data["report"].get("start_date")
+        return _page(
+            request, "agency_report.html", check=data, report=data["report"],
+            agency=agencies.public(profile), t=AGENCY_PAGE[lang], lang=lang,
+            checked_on=report_text.day_month(lang, checked, year=True),
+            starts_on=report_text.day_month(lang, date.fromisoformat(starts), year=True) if starts else "",
+        )
     return _page(
         request,
         "check.html",
         check=data,
         report=data["report"],
-        checked_on=f"{date.fromtimestamp(data.get('created') or time.time()):%d %B %Y}",
+        checked_on=f"{checked:%d %B %Y}",
         is_example=job_id == "example",
     )
 
 
 @app.get("/c/{job_id}/og.png")
 def check_og_image(job_id: str) -> Response:
+    data = _finished_check(job_id)
     return Response(
         share_images.report_card(
-            _finished_check(job_id)["report"], _finished_check(job_id).get("prepared_by", "")
+            data["report"], data.get("prepared_by", ""), branded=bool(data.get("agency")),
         ),
         media_type="image/png",
         headers=_IMAGE_HEADERS,
@@ -557,6 +626,11 @@ def plan_social(job_id: str) -> dict:
 def plan_post(request: Request, job_id: str):
     return _page(request, "post.html", plan=_finished(job_id), slide_count=len(_slides(job_id)))
 
+
+app.include_router(agency_routes.build(agency_routes.Site(
+    page=_page, limit=_limit, start=lambda job: _new_check(job), finished_check=_finished_check,
+    itinerary_text=_itinerary_text, require_config=lambda: _require_config(),
+)))
 
 # Last: everything else (the /mcp endpoint) is handled by the MCP app.
 app.mount("/", _mcp_app)

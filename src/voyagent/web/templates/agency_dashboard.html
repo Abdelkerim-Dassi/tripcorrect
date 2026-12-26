@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Your agency page · TripCorrect{% endblock %}
+{% block social_meta %}<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">{% endblock %}
+{% block body %}class="desk"{% endblock %}
+{% block content %}
+<section class="card" id="locked" hidden>
+  <h1>Open your dashboard with your private link</h1>
+  <p>Your dashboard has no password. It opens with the private link you got when you created your page.
+  If you've lost it, <a href="{{ contact_url }}" target="_blank" rel="noopener">contact us</a> and we'll make you a new one.</p>
+  <p class="error" id="locked-error" hidden></p>
+  <p>No page yet? <a href="/agencies">Open one</a>.</p>
+</section>
+<div id="desk" hidden>
+  <header class="desk-head">
+    <div><h1 id="agency-name"></h1><p class="muted" id="allowance"></p></div>
+    <a class="button primary" id="upgrade" href="{{ checkout_url }}" target="_blank" rel="noopener" hidden>Upgrade, {{ price }} a month</a>
+  </header>
+  <section class="card welcome" id="welcome" hidden>
+    <h2>Your page is ready. Save your private link first.</h2>
+    <p>It is the only way into this dashboard, so bookmark this page or copy the link somewhere safe. Don't share it.</p>
+    <button type="button" class="primary" id="copy-key">Copy my private link</button>
+  </section>
+  <section class="card">
+    <h2>Your client page</h2>
+    <p class="page-link"><a id="page-link" target="_blank" rel="noopener"></a></p>
+    <div class="actions">
+      <button type="button" id="copy-page">Copy link</button>
+      <button type="button" id="copy-embed">Copy code for my website</button>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Client requests <span class="count" id="request-count"></span></h2>
+    <p class="muted" id="no-requests">When a client sends you a trip from your page, it appears here with their plan and how to reach them.</p>
+    <ul class="rows" id="requests"></ul>
+  </section>
+  <section class="card">
+    <h2>Check a trip yourself</h2>
+    <form id="own-check">
+      <label>Itinerary <textarea name="text" rows="6" maxlength="20000" required placeholder="Paste the day-by-day plan"></textarea></label>
+      <div class="row">
+        <label>First day of the trip<input type="date" name="start"></label>
+        <label>Client or file name <small>(only you see it)</small><input name="label" maxlength="80"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="halal"> Also flag Friday prayer</label>
+      <button class="cta">Check this trip</button>
+      <p class="muted small" id="own-progress" aria-live="polite" hidden></p>
+      <p class="error" hidden></p>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Checked trips</h2>
+    <p class="muted" id="no-reports">Reports from your page and your own checks are listed here, next departure first.</p>
+    <p id="rechecked" aria-live="polite" hidden></p>
+    <ul class="rows" id="reports"></ul>
+  </section>
+  <section class="card">
+    <h2>Your page's look</h2>
+    <form id="profile">
+      <div class="row">
+        <label>Agency name<input name="name" maxlength="60" required></label>
+        <label>Email <small>(shown to clients)</small><input type="email" name="email" maxlength="120" required></label>
+      </div>
+      <div class="row">
+        <label>WhatsApp <small>(with country code)</small><input type="tel" name="whatsapp" maxlength="30"></label>
+        <label>Website<input name="website" maxlength="200"></label>
+      </div>
+      <div class="row">
+        <label>Colour<input type="color" name="colour"></label>
+        <label>Language of your page and new reports
+          <select name="language"><option value="en">English</option><option value="fr">Français</option></select></label>
+      </div>
+      <label>Introduction <small>(optional, replaces ours)</small><input name="intro" maxlength="240"></label>
+      <label>Logo <small>(PNG, JPG or WebP, under 2 MB)</small><input type="file" id="logo" accept="image/png,image/jpeg,image/webp"></label>
+      <p id="logo-now" hidden><img alt="Your logo"> <button type="button" class="link" id="logo-remove">Remove logo</button></p>
+      <button class="primary">Save</button> <span class="muted small" id="saved" aria-live="polite"></span>
+      <p class="error" hidden></p>
+    </form>
+  </section>
+  <p class="small muted">Close your account: <button type="button" class="link" id="close">delete my page and every client request</button></p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/report.js?v=5"></script>
+<script src="/static/dashboard.js?v=1"></script>
+{% endblock %}

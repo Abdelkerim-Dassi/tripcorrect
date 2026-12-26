@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{# An agency's page or report: its name, logo and colour, ours only in the footer. #}
+{% block lang %}{{ lang or agency.language }}{% endblock %}
+{% block body %}class="brand" style="--brand: {{ agency.colour }}; --on-brand: {{ agency.ink }}"{% endblock %}
+{% block footer %}
+<footer class="foot">
+  {{ agency.name }}{% if agency.website %} · <a href="{{ agency.website }}" target="_blank" rel="noopener">{{ t.website }}</a>{% endif %}
+  · {{ t.checked_with }} <a href="/" target="_blank" rel="noopener">TripCorrect</a> · <a href="/privacy" target="_blank" rel="noopener">{{ t.privacy_link }}</a>
+</footer>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Terms · TripCorrect{% endblock %}
+{% block description %}The terms for using TripCorrect, and for travel agencies that open a page.{% endblock %}
+{% block social_meta %}<link rel="canonical" href="{{ public_url }}/terms">{% endblock %}
+{% block content %}
+<header class="hero hero-small"><span class="badge">Terms</span><h1>Using TripCorrect</h1></header>
+<article class="card plan">
+  <h2>What the check is</h2>
+  <p>TripCorrect looks up the places in a trip plan on open maps and published pages, and points out what looks wrong. It
+  can miss problems, match the wrong place or rely on hours that have changed. It is information, not a guarantee: you
+  decide about your trip, and you confirm what matters with the place itself.</p>
+  <h2>Fair use</h2>
+  <p>Don't use the site to break the law, to pose as someone else, or to overload it. Pages and accounts that do are removed.</p>
+  <h2>Agency pages</h2>
+  <ul>
+    <li><strong>Your identity.</strong> Open a page only for a business you run or work for, with a name and logo you may use.</li>
+    <li><strong>Your private link</strong> is the key to your dashboard. Keep it to yourself.</li>
+    <li><strong>Your clients' details.</strong> You receive them because the client asked you to reply. Use them for that, follow the data protection rules that apply to you, and delete them when asked. We store them for you and delete them after 180 days.</li>
+    <li><strong>Your services.</strong> What you sell to your clients is between you and them. TripCorrect takes no commission and is not a party to it.</li>
+    <li><strong>Price.</strong> {{ trial }} checks are free. The paid plan is {{ price }} a month for {{ monthly }} checks. You are never charged without having subscribed yourself, and you can stop at any time; the plan then runs to the end of the period you paid for.</li>
+    <li><strong>Leaving.</strong> You can delete your page and its client requests from the dashboard at any time.</li>
+  </ul>
+  <h2>If something breaks</h2>
+  <p>The service is offered as it is. We fix problems as fast as we can but can't promise it is always available, and,
+  as far as the law allows, we are not liable for losses that come from relying on a check.</p>
+  <p>Questions: <a href="{{ contact_url }}" target="_blank" rel="noopener">contact us</a>.</p>
+</article>
+{% endblock %}

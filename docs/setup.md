@@ -2,13 +2,13 @@
 
 ## Prerequisites
 
-- **Python** 3.10 or 3.11 (the project pins `>=3.10.0,<3.12` in `pyproject.toml`; the
+- **Python** 3.11 (the project pins `>=3.11,<3.12` in `pyproject.toml`; the
   `Dockerfile` uses 3.11)
 - **[Poetry](https://python-poetry.org/)** (recommended) or `pip`
 - API keys:
   - An **LLM key** — either **Groq** (free) or **OpenAI**, depending on `VOYAGENT_PROVIDER`
   - **Serper.dev** — powers web search and TikTok discovery (always required)
-- No keys are needed for OpenStreetMap Nominatim, Open-Meteo, or AlAdhan.
+- No keys are needed for OpenStreetMap Nominatim, NASA POWER, or AlAdhan.
 
 ## 1. Clone
 
@@ -27,8 +27,8 @@ poetry install
 poetry shell
 ```
 
-> **Note:** `pyproject.toml` gained `fastapi`, `uvicorn[standard]`, `jinja2`, and `mcp`,
-> but `poetry.lock` has **not been regenerated yet**. Run
+> **Note:** `pyproject.toml` gained `fastapi`, `uvicorn[standard]`, `jinja2`, `mcp`,
+> `holidays` and `hijridate`, but `poetry.lock` has **not been regenerated yet**. Run
 > `poetry lock` before `poetry install`, or Poetry will refuse to install from the stale lock.
 
 Or with pip (this is also what the `Dockerfile` installs):

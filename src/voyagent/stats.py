@@ -26,6 +26,11 @@ EVENTS = [
     ("plan_done", "Plans finished"),
     ("plan_view", "Shared plan views"),
     ("mcp_check", "Checks from assistants (MCP)"),
+    ("recheck_started", "Reports checked again"),
+    ("agency_signup", "Agencies signed up"),
+    ("agency_check", "Checks on agency pages"),
+    ("agency_request", "Client requests sent to agencies"),
+    ("ticket_click", "Ticket link clicks"),
     ("feedback_up", "Thumbs up"),
     ("feedback_down", "Thumbs down"),
 ]

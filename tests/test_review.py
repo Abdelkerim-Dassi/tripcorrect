@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import pytest  # noqa: E402
 
-from voyagent import hours, places, review, storage  # noqa: E402
+from voyagent import hours, places, report_text, review, storage  # noqa: E402
 from voyagent.places import Place  # noqa: E402
 from voyagent.plan_text import split_days  # noqa: E402
 
@@ -68,8 +68,8 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(hours, "_from_snippets", lambda pending, city, model=None: set())
     monkeypatch.setattr(review, "search", lambda query: [])  # the web knows nothing
     monkeypatch.setattr(review, "ramadan_days", lambda start, end: [])
-    monkeypatch.setattr(review.routes, "drive", lambda points: None)  # straight-line fallback
-    monkeypatch.setattr(review.holidays, "public_holidays", lambda country, year: {})
+    monkeypatch.setattr(review.routes, "ROUTING_URL", "")  # driving times are estimated
+    monkeypatch.setattr(review.holidays, "public_holidays", lambda country, year, language="en": {})
 
 
 def issue(report, kind):
@@ -256,7 +256,7 @@ def test_rewrite_asks_for_fixes_and_refuses_a_stub(offline, monkeypatch):
 
 def test_public_holiday_and_book_ahead_notes(offline, monkeypatch):
     monkeypatch.setattr(review.holidays, "public_holidays",
-                        lambda country, year: {"2026-12-17": "Revolution Day"} if country == "tn" else {})
+                        lambda country, year, language="en": {"2026-12-17": "Revolution Day"} if country == "tn" else {})
     data = {**EXTRACTED, "days": [
         {"day": 1, "city": "Tunis", "stops": [{"name": "Bardo National Museum", "kind": "sight"}]},
         {"day": 2, "city": "Tunis", "stops": [{"name": "Musée du Louvre", "kind": "sight"}]},
@@ -286,3 +286,84 @@ def test_known_closing_days_need_no_search(offline, monkeypatch):
     closed = issue(report, "closed")
     assert [i["stop"] for i in closed] == ["Bardo National Museum"]
     assert closed[0]["source"].startswith("https://patrimoinedetunisie.com.tn")
+
+
+def test_report_in_french_keeps_the_same_findings(offline):
+    english = review.run(TEXT, start=date(2026, 12, 14))
+    french = review.run(TEXT, start=date(2026, 12, 14), lang="fr")
+    assert [(i["kind"], i["day"], i["stop"]) for i in english["issues"]] == [
+        (i["kind"], i["day"], i["stop"]) for i in french["issues"]]
+    assert issue(french, "closed")[0]["title"] == "Fermé le lundi : Bardo National Museum"
+    assert "estimation" in issue(french, "long_day")[0]["detail"]
+    assert "Corrige-les" in french["fix_prompt"] and french["language"] == "fr"
+    assert review.run(TEXT, start=date(2026, 12, 14), lang="de")["language"] == "en"
+
+
+def test_every_finding_exists_in_every_language():
+    import string
+
+    from voyagent import report_text
+
+    def fields(text):
+        return {name for _, name, _, _ in string.Formatter().parse(text) if name}
+
+    for table in (report_text._FINDINGS, report_text._PHRASES):
+        assert set(table["en"]) == set(table["fr"])
+        for key, english in table["en"].items():
+            assert fields("".join(english)) == fields("".join(table["fr"][key])), key
+
+
+def test_recheck_matches_new_dates_without_reading_the_plan_again(offline, monkeypatch):
+    report = review.run(TEXT, start=date(2026, 12, 14))  # a Monday: the Bardo is closed
+    assert issue(report, "closed")
+    monkeypatch.setattr(review, "_extract", lambda *a: pytest.fail("the plan must not be read again"))
+    monkeypatch.setattr(review, "_locate", lambda *a: pytest.fail("places must not be looked up again"))
+    moved = review.recheck(report, date(2026, 12, 15))
+    assert not issue(moved, "closed") and moved["start_date"] == "2026-12-15"
+    assert moved["changes"]["gone"] == ["Bardo National Museum is closed on Mondays"]
+    same = review.recheck(report)
+    assert same["start_date"] == "2026-12-14" and same["changes"] == {"new": [], "gone": []}
+
+
+def test_recheck_keeps_known_hours_when_the_new_lookup_finds_none(offline, monkeypatch):
+    report = review.run(TEXT, start=date(2026, 12, 14))
+    monkeypatch.setattr(review, "verify_place", lambda name, near="": None)
+    monkeypatch.setattr(hours, "verify_place", lambda name, near="": None)
+    again = review.recheck(report, refresh_hours=True)
+    assert issue(again, "closed")[0]["stop"] == "Bardo National Museum"
+
+
+def test_ramadan_and_eid_need_no_network():
+    from voyagent import holidays, travel_info
+
+    days = travel_info.ramadan_days(date(2027, 2, 1), date(2027, 3, 31))
+    assert days[0] == date(2027, 2, 8) and 29 <= len(days) <= 30
+    assert "Eid al-Fitr" in " ".join(holidays.public_holidays("tn", 2027).values())
+    assert "Aïd" in " ".join(holidays.public_holidays("tn", 2027, "fr").values())
+
+
+def test_day_drive_counts_the_town_when_every_place_is_far_from_it(offline, monkeypatch):
+    # Kairouan and Sousse, "based in" Tozeur, 250 km away: the road to Tozeur counts.
+    tozeur = place("Tozeur", 33.92, 8.13, kind="city", category="place", osm_type="city")
+    plan = {**EXTRACTED, "days": [{"day": 1, "city": "Tozeur", "stops": [
+        {"name": "Sousse Medina", "kind": "area"}, {"name": "Great Mosque of Kairouan", "kind": "sight"},
+    ]}]}
+    monkeypatch.setattr(review, "_extract", lambda text, destination: plan)
+    known = {"Tozeur": tozeur, "Tunis, Tunisia": TUNIS}
+    monkeypatch.setattr(review, "geocode", lambda query, *a, **k: known.get(query) or ON_MAP.get(query))
+    report = review.run(TEXT, start=date(2026, 12, 15))
+    assert report["days"][0]["drive_km"] > 350
+    assert "Sousse Medina → Great Mosque of Kairouan → Tozeur" in issue(report, "long_day")[0]["detail"]
+    # A second check keeps the town's position without looking it up.
+    monkeypatch.setattr(review, "geocode", lambda *a, **k: pytest.fail("looked up again"))
+    assert review.recheck(report)["days"][0]["drive_km"] == report["days"][0]["drive_km"]
+
+
+@pytest.mark.parametrize("english, french", [
+    ("Tu-Su 09:30-16:30", "mar.-dim. 09:30-16:30"),
+    ("8:00-14:00 (Saturday-Thursday), closed Friday", "8:00-14:00 (samedi-jeudi), fermé vendredi"),
+    ("9:00-17:00", "9:00-17:00"),
+])
+def test_opening_hours_read_in_french(english, french):
+    assert report_text.opening_hours("fr", english) == french
+    assert report_text.opening_hours("en", english) == english

@@ -1,0 +1,48 @@
+{% extends "agency_base.html" %}
+{% block title %}{{ t.title }} · {{ agency.name }}{% endblock %}
+{% block description %}{{ agency.intro or t.intro }}{% endblock %}
+{% block social_meta %}
+  <meta property="og:url" content="{{ public_url }}/a/{{ agency.slug }}">
+  {% if agency.logo_url %}<meta property="og:image" content="{{ public_url }}{{ agency.logo_url }}">{% endif %}
+  <meta name="robots" content="noindex">
+{% endblock %}
+{% block content %}
+<header class="hero hero-small">
+  {% if agency.logo_url %}<img class="logo" src="{{ agency.logo_url }}" alt="{{ agency.name }}">{% else %}<span class="agency-name">{{ agency.name }}</span>{% endif %}
+  <h1>{{ t.headline }}</h1>
+  <p>{{ agency.intro or t.intro }}</p>
+</header>
+<form id="check-form" class="card" autocomplete="off" {% if not can_check %}hidden{% endif %}>
+  <label>{{ t.paste }} <small>({{ t.paste_hint }})</small>
+    <textarea name="text" rows="9" maxlength="20000" required placeholder="{{ t.placeholder }}"></textarea>
+  </label>
+  <div class="row">
+    <label>{{ t.start }} <small>({{ t.start_hint }})</small><input type="date" name="start"></label>
+    <label class="check halal"><input type="checkbox" name="halal"> {{ t.halal }}</label>
+  </div>
+  <button class="cta">{{ t.check }}</button>
+  <p class="error" hidden></p>
+  <p class="muted small">{{ t.privacy.format(name=agency.name) }}</p>
+</form>
+<p class="card" id="full" {% if can_check %}hidden{% endif %}>{{ t.full }}</p>
+<section id="progress" class="card" hidden aria-live="polite">
+  <h2 id="progress-label">{{ t.reading }}</h2>
+  <div class="bar"><div class="bar-fill" id="progress-bar"></div></div>
+  <p class="muted small">{{ t.wait }}</p>
+</section>
+<section id="result" hidden>
+  <article class="card report" id="report"></article>
+</section>
+<div id="ask-wrap" {% if can_check %}hidden{% endif %}>{% include "_agency_request.html" %}</div>
+<div class="actions" id="after" hidden>
+  <button type="button" id="copy-link">{{ t.copy_link }}</button>
+  <button type="button" id="again">{{ t.again }}</button>
+</div>
+<script type="application/json" id="agency-data">{{ {"slug": agency.slug, "name": agency.name, "whatsapp": agency.whatsapp, "email": agency.email, "t": t, "check": none} | tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="/static/basemap.js?v=1"></script>
+<script src="/static/report.js?v=5"></script>
+<script src="/static/agency.js?v=1"></script>
+{% endblock %}

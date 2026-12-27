@@ -176,6 +176,32 @@ def test_a_night_the_map_cannot_place_adds_no_drive_back(check):
     assert 240 < there["days"][1]["drive_minutes"] < and_back["days"][1]["drive_minutes"] - 60
 
 
+def test_an_unknown_night_adds_no_drive_back(check):
+    kairouan = day(1, "Kairouan", ("Great Mosque of Kairouan", "sight"), night="Kairouan")
+    north = day(2, "Dougga", ("Dougga", "sight"), ("Bardo Museum", "sight"))  # no night given
+    last = day(3, "Tunis", ("Dar Zarrouk", "food"))
+    there = check(kairouan, north, last)["days"][1]
+    and_back = check(kairouan, {**north, "night": "Testour"}, last)["days"][1]
+    assert not there["drive_long"] and there["drive_minutes"] < and_back["drive_minutes"] - 45
+
+
+def test_a_day_without_a_town_is_set_in_the_first_village_it_visits(check, monkeypatch):
+    far_namesake = place("Chenini", 33.87, 10.07, kind="village", category="place", osm_type="village")
+    asked = {}
+
+    def verify(name, near="", **k):
+        asked[name] = near
+        if fold(name) == "chenini":
+            return TOWNS["chenini"] if near == "Tataouine" else far_namesake
+        return TOWNS.get(fold(name))
+
+    monkeypatch.setattr(review, "verify_place", verify)
+    south = day(2, "", ("Tataouine", "area"), ("Chenini", "area"))
+    report = check(day(1, "Tunis", night="Tunis"), south, day(3, "Tunis"))
+    assert report["days"][1]["city"] == "Tataouine" and asked["Chenini"] == "Tataouine"
+    assert next(s for s in report["stops"] if s["name"] == "Chenini")["lat"] == 32.91
+
+
 def test_a_town_the_itinerary_does_not_mention_is_not_believed():
     text = "Day 1: Tunis, the Bardo. Day 2: Kairouan, lunch at Dar Zarrouk."
     data = {"days": [

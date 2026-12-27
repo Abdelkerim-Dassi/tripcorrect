@@ -373,7 +373,20 @@ class _Towns:
         return self._known[key]
 
 
-def _route(days: list[dict], towns: _Towns) -> list[tuple[Point, ...]]:
+def _set_missing_town(day: dict, stops: list[Stop], towns: _Towns, along: tuple[Point, ...]) -> None:
+    """Set a day that names no town in the first town or village it visits, so
+    that the others are looked for around it: there are two villages called
+    Chenini, and the one meant is the one near Douiret."""
+    today = [s for s in stops if s.day == day["number"]]
+    for stop in today:
+        if stop.kind == "area" and _point(towns.find(stop.name, along)):
+            day["city"] = stop.name
+            for other in today:
+                other.city = other.city or stop.name
+            return
+
+
+def _route(days: list[dict], stops: list[Stop], towns: _Towns) -> list[tuple[Point, ...]]:
     """For each day, the towns it starts from, is set in and ends in.
 
     Also gives the day records their positions, which a later recheck reuses.
@@ -382,6 +395,8 @@ def _route(days: list[dict], towns: _Towns) -> list[tuple[Point, ...]]:
     before: Point | None = None
     for day in days:
         along = (before,) if before else ()
+        if not day["city"]:
+            _set_missing_town(day, stops, towns, along)
         town = towns.find(day["city"], along)
         if _point(town):
             day["lat"], day["lon"] = town.lat, town.lon
@@ -654,8 +669,9 @@ def _day_road(days: list[dict], index: int, stops: list[Stop]) -> tuple[list[Poi
     """The points a day's driving goes through, their names, and whether the
     day ends in another town than it starts from.
 
-    The last day of a trip has no night: it ends in the town it is set in. A
-    night the map can't place ("in the south") ends the day at its last stop.
+    The last day of a trip has no night: it ends in the town it is set in. Any
+    other day whose night is unknown, or is one the map can't place ("in the
+    south"), ends at its last stop: a drive back would be a guess.
     """
     day = days[index]
     before = days[index - 1] if index and days[index - 1]["number"] == day["number"] - 1 else {}
@@ -682,7 +698,8 @@ def _day_road(days: list[dict], index: int, stops: list[Stop]) -> tuple[list[Poi
     ]
     points = [(s.lat, s.lon) for s in path]
     names = [s.name for s in path]
-    ends = sleeps or (points[-1] if points and day.get("night") else town)
+    is_last = index == len(days) - 1
+    ends = sleeps or (points[-1] if points and (day.get("night") or not is_last) else town)
     transfer = bool(slept and ends and routes.leg_km(slept, ends) >= ROUTE_FROM_KM)
     if transfer:
         if not points or routes.leg_km(slept, points[0]) > SAME_TOWN_KM:
@@ -930,7 +947,7 @@ def _run(text: str, start: date | None, halal: bool, destination: str,
     searched, missing = 0, 0
     museums = sum(s.kind == "sight" and bool(_MUSEUM.search(s.name)) for s in stops)
     towns = _Towns(destination)
-    along = {day["number"]: points for day, points in zip(days, _route(days, towns))}
+    along = {day["number"]: points for day, points in zip(days, _route(days, stops, towns))}
     cities = {day["number"]: day["city"] for day in days}
     with ThreadPoolExecutor(max_workers=4) as pool:
         for index, stop in enumerate(stops):

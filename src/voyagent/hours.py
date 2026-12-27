@@ -208,7 +208,8 @@ def _from_snippets(pending: list[PlaceCheck], city: str, model: str | None = Non
             continue
         lines = []
         for r in results[:SNIPPETS_PER_PLACE]:
-            lines.append(f"  - ({r.get('link', '')}) {(r.get('snippet') or '')[:260]}")
+            title = (r.get("title") or "")[:80]
+            lines.append(f"  - ({r.get('link', '')}) {title}: {(r.get('snippet') or '')[:260]}")
         if lines:
             blocks.append(f"[{index}] {check.name}\n" + "\n".join(lines))
             sources[index] = [r.get("link", "") for r in results[:SNIPPETS_PER_PLACE]]
@@ -218,7 +219,10 @@ def _from_snippets(pending: list[PlaceCheck], city: str, model: str | None = Non
         f"""
         For each place below (in or near {city}), read ONLY the search snippets
         given and report its usual opening hours and the weekdays it is closed
-        ALL day. If the snippets don't clearly say, use "unknown": never guess.
+        ALL day. Ignore snippets about another place, such as a museum of the
+        same kind in another city. One snippet about the place that states its
+        hours or its closing day is enough. If none does, use "unknown": never
+        guess.
 
         Return JSON only:
         {{"places": [{{"id": 0, "status": "known|unknown", "hours": "09:30-16:30",
@@ -249,7 +253,8 @@ def _from_snippets(pending: list[PlaceCheck], city: str, model: str | None = Non
         if source not in sources.get(int(entry["id"]), []):
             continue  # must point at a snippet we actually showed it
         check.closed_days = closed
-        check.hours = str(entry.get("hours") or "")[:60]
+        published = str(entry.get("hours") or "")[:60]
+        check.hours = "" if published.strip().lower() in ("unknown", "n/a", "none") else published
         check.source = source
         check.status = "ok"
     return answered
@@ -282,7 +287,9 @@ def _lookup(checks: list[PlaceCheck], city: str, located: dict | None = None,
                 setattr(check, key, cached.get(key, getattr(check, key)))
             from_cache.add(check.name)
             continue
-        place = (located or {}).get(check.name) or verify_place(check.name, city)
+        # In ``located`` without a place: looked for already, and not on the map.
+        looked_for = located is not None and check.name in located
+        place = located[check.name] if looked_for else verify_place(check.name, city)
         if place is not None:
             check.on_map, check.osm_url = True, place.osm_url
             check.lat, check.lon = place.lat, place.lon

@@ -29,6 +29,10 @@ _FINDINGS = {
                   "It was on Day {before}, when it is closed ({closed})."),
         "closed": ("{name} is closed on {weekday}s",
                    "The plan puts it on Day {day}, a {weekday}.{hours} Move it to another day."),
+        "other_day": ("{name}: mainly on {open}",
+                      "The plan puts it on Day {day}, a {weekday}. Expect little or nothing that day, or move it."),
+        "main_day": ("{name}: mainly on {open}",
+                     "It is on Day {day}. Add your first day above and we'll check the weekday for you."),
         "closing_day": ("{name} is closed on {closed}",
                         "It is on Day {day}. Add your first day above and we'll check the weekday for you."),
         "far_service": ("{name} is about {km} km from {city}",
@@ -85,6 +89,12 @@ _FINDINGS = {
                   "La visite était prévue le jour {before}, un jour de fermeture ({closed})."),
         "closed": ("Fermé le {weekday} : {name}",
                    "Le programme le place au jour {day}, un {weekday}.{hours} À déplacer à un autre jour."),
+        "other_day": ("Surtout {open} : {name}",
+                      "Le programme le place au jour {day}, un {weekday}. Il y aura peu ou rien à voir ce "
+                      "jour-là : à déplacer si possible."),
+        "main_day": ("Surtout {open} : {name}",
+                     "Prévu au jour {day}. Indiquez la date de départ pour que nous vérifiions le jour de "
+                     "la semaine."),
         "closing_day": ("Fermé {closed} : {name}",
                         "Prévu au jour {day}. Indiquez la date de départ pour que nous vérifiions le jour de "
                         "la semaine."),
@@ -154,6 +164,7 @@ _PHRASES = {
         "the_destination": "the destination",
         "only_first_chars": "Only the first {count} characters were read.",
         "trimmed": "Long itinerary: the first {count} places were checked, spread over every day.",
+        "unnamed": "Not checked, because the plan gives no name to look up: {names}.",
         "too_short": "Paste the itinerary itself: the day-by-day plan with its places.",
         "no_places": "We couldn't find named places in this text. Paste a day-by-day plan that names the "
                      "sights, restaurants or towns.",
@@ -170,6 +181,7 @@ _PHRASES = {
         "the_destination": "la destination",
         "only_first_chars": "Seuls les {count} premiers caractères ont été lus.",
         "trimmed": "Programme long : les {count} premiers lieux ont été vérifiés, répartis sur tous les jours.",
+        "unnamed": "Non vérifié, car le programme ne donne pas de nom à chercher : {names}.",
         "too_short": "Collez le programme lui-même : le déroulé jour par jour avec les lieux.",
         "no_places": "Nous n'avons pas trouvé de lieux nommés dans ce texte. Collez un programme jour par jour "
                      "qui cite les sites, restaurants ou villes.",

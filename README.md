@@ -37,16 +37,16 @@ Clients now arrive with a plan an AI wrote. `/agencies` (French: `/agences`) let
 
 | Step | Source | Finding |
 |---|---|---|
-| Is the place on the map near that day's town? | OpenStreetMap Nominatim, preferring matches in and around the town | found, far, or not on the map |
+| Is the place on the map near that day's town, or on that day's road? | OpenStreetMap Nominatim, inside the trip's country, preferring matches in and around the town, then along the road from the last night's town to the next | found, far, or not on the map |
 | If not on the map: does the web know it? | one exact-name web search | "online only" (probably real) or "no trace" (possibly invented) |
 | Is a sight open on the scheduled weekday? | OSM `opening_hours`, else published hours read from search snippets (only when a snippet states them), cached for a month | closed-day conflict, with the source |
-| Does the day fit? | driving time and distance estimated from the map, or measured by an OSRM server when one is set; number of sights | long day, packed day |
+| Does the day fit? | driving time and distance estimated from the map, or measured by an OSRM server when one is set; number of sights | long day (2 h of driving when staying put, 4 h 30 when changing towns, counted from the last night's town), packed day |
 | Public holidays, tickets | the `holidays` package (offline), Eid included; a short list of sights known for timed tickets | notes |
 | Friday and Ramadan | computed calendar (`hijridate`, offline) | notes |
 
 The best-known closing days (Louvre, Uffizi, Bardo and others) come from a sourced list in `closed_days.py`, so those are caught without a search; the same list is published at `/closed-days`.
 
-A place of the same name but the wrong kind (a "Dar Zarrouk" that is a wine shop when the plan means a restaurant) is not accepted as a match. The pasted text is not stored; only the report is.
+A place of the same name but the wrong kind (a "Dar Zarrouk" that is a wine shop when the plan means a restaurant) is not accepted as a match. A stop the plan describes without naming ("a traditional restaurant") can't be looked up: it is listed under the report as not checked, not raised as a problem. The pasted text is not stored; only the report is.
 
 ## How planning works
 

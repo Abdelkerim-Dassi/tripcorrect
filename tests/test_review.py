@@ -63,7 +63,9 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(review, "_extract", lambda text, destination: EXTRACTED)
     cities = {"Tunis": TUNIS, "Kairouan": KAIROUAN, "Tunis, Tunisia": TUNIS}
     monkeypatch.setattr(review, "geocode", lambda query, *a, **k: cities.get(query) or ON_MAP.get(query))
-    monkeypatch.setattr(review, "verify_place", lambda name, near="": ON_MAP.get(name))
+    # Towns come from the same answers, including the ones a test swaps in.
+    monkeypatch.setattr(review, "find_town", lambda name, *a, **k: review.geocode(name))
+    monkeypatch.setattr(review, "verify_place", lambda name, near="", **k: ON_MAP.get(name))
     monkeypatch.setattr(hours, "verify_place", lambda name, near="": ON_MAP.get(name))
     monkeypatch.setattr(hours, "_from_snippets", lambda pending, city, model=None: set())
     monkeypatch.setattr(review, "search", lambda query: [])  # the web knows nothing
@@ -131,7 +133,7 @@ def test_place_missing_from_map_but_known_online_is_not_a_problem(offline, monke
 
 def test_same_name_wrong_kind_of_business_is_not_a_match(offline, monkeypatch):
     wine_shop = place("Dar Zarrouk", 35.70, 10.12, category="shop", osm_type="wine", locality="Kairouan")
-    monkeypatch.setattr(review, "verify_place", lambda name, near="": wine_shop if name == "Dar Zarrouk" else ON_MAP.get(name))
+    monkeypatch.setattr(review, "verify_place", lambda name, near="", **k: wine_shop if name == "Dar Zarrouk" else ON_MAP.get(name))
     monkeypatch.setattr(review, "geocode", lambda query, *a, **k: {"Tunis": TUNIS, "Kairouan": KAIROUAN,
                                                                   "Tunis, Tunisia": TUNIS}.get(query) or ON_MAP.get(query))
     report = review.run(TEXT, start=date(2026, 12, 15))
@@ -281,7 +283,7 @@ def test_known_closing_days_need_no_search(offline, monkeypatch):
 
     # The Bardo has no hours on the map here and the web says nothing: still caught.
     bare = {**ON_MAP, "Bardo National Museum": place("Bardo National Museum", 36.81, 10.13)}
-    monkeypatch.setattr(review, "verify_place", lambda name, near="": bare.get(name))
+    monkeypatch.setattr(review, "verify_place", lambda name, near="", **k: bare.get(name))
     report = review.run(TEXT, start=date(2026, 12, 14))
     closed = issue(report, "closed")
     assert [i["stop"] for i in closed] == ["Bardo National Museum"]
@@ -327,7 +329,7 @@ def test_recheck_matches_new_dates_without_reading_the_plan_again(offline, monke
 
 def test_recheck_keeps_known_hours_when_the_new_lookup_finds_none(offline, monkeypatch):
     report = review.run(TEXT, start=date(2026, 12, 14))
-    monkeypatch.setattr(review, "verify_place", lambda name, near="": None)
+    monkeypatch.setattr(review, "verify_place", lambda name, near="", **k: None)
     monkeypatch.setattr(hours, "verify_place", lambda name, near="": None)
     again = review.recheck(report, refresh_hours=True)
     assert issue(again, "closed")[0]["stop"] == "Bardo National Museum"

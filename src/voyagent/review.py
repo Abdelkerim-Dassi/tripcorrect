@@ -4,8 +4,9 @@ The plan can come from anywhere: ChatGPT, Gemini, a blog, a friend, or
 TripCorrect's own planner. One small model call lists the places it names, day by
 day. Everything after that is looked up, not generated:
 
-1. every place is searched on OpenStreetMap, near the town that day is set in;
-2. a place found far from that town is flagged (wrong place, or a long detour);
+1. every place is searched on OpenStreetMap, near the town the plan puts it in;
+2. a place found far from that town, and not on that day's road, is flagged
+   (wrong place, or a long detour);
 3. sights get their weekly closing days (OpenStreetMap, or published hours
    found by search), and a visit on a closed weekday is flagged;
 4. the driving a day needs and the number of sights in it are measured against
@@ -22,16 +23,19 @@ from __future__ import annotations
 
 import logging
 import re
-import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, timedelta
+from difflib import SequenceMatcher
+from itertools import combinations
 from textwrap import dedent
 from typing import Callable
 
 from voyagent import config, holidays, hours, report_text, routes, storage
 from voyagent.llm import complete, complete_json
-from voyagent.places import NEAR_KM, Place, distance_km, geocode, verify_place
+from voyagent.places import CONNECTORS, DESCRIBING_WORDS, NEAR_KM, Place, find_town
+from voyagent.places import fold as _fold
+from voyagent.places import geocode, verify_place
 from voyagent.plan_text import split_days
 from voyagent.serper import SearchError, search
 from voyagent.travel_info import parse_date_range, ramadan_days
@@ -42,22 +46,40 @@ MAX_TEXT_CHARS = 14000
 MAX_STOPS = 28
 MAX_STOPS_PER_DAY = 8
 MAX_DAYS = 21
-#: Sights whose closing days are looked up (each may cost a search credit).
+#: Sights whose closing days are searched for (each may cost a search credit).
+#: Those already known, from our list or from the map, don't count.
 MAX_HOURS_LOOKUPS = 8
 #: Places missing from the map that are then looked for on the web (one
 #: search each), to tell "real but unmapped" from "no trace anywhere".
-MAX_WEB_LOOKUPS = 5
-#: A place this far from the day's town is a detour or the wrong place.
+MAX_WEB_LOOKUPS = 8
+#: A place this far from the day's town is a detour or the wrong place,
+#: unless it is on the road to or from the towns of the nights around it.
 FAR_KM = NEAR_KM
+#: How much longer than the direct road the way through a place may be, as a
+#: share of that road, for the place to count as "on the way".
+ON_THE_WAY_SHARE = 0.75
+#: A stop further than this from everything else in its day says the map found
+#: another place of that name, so no driving time is built on it.
+OUTLIER_KM = 200
 #: Days whose stops are at least this far apart get a real driving time.
 ROUTE_FROM_KM = 30
 #: Minutes of driving in one day before the day is "long".
 LONG_DRIVE_MINUTES = 120
+#: The same for a day that ends in another town, where a few hours on the road
+#: are the point. 4 h 30 is what EU rules let a professional driver do without
+#: a break; Tunis to Kairouan by way of Dougga, a classic tour day, is under it.
+LONG_TRANSFER_MINUTES = 270
+#: A town this close to the first or last stop adds nothing to the day's route.
+SAME_TOWN_KM = 15
 #: Sights in one day before the day is "packed".
 PACKED_SIGHTS = 6
 
 _KINDS = {"sight", "food", "area", "stay"}
 _MOSQUE = re.compile(r"mosque|mosquée|mosquee|masjid|camii|جامع|مسجد", re.IGNORECASE)
+#: The sights that close one day a week more often than not: searched first.
+_MUSEUM = re.compile(r"mus[eé]e|museum|museo|palace|palais|palazzo|galler|galerie|متحف|قصر", re.IGNORECASE)
+#: What has no opening days: dunes, lakes, villages, streets.
+_ALWAYS_OPEN = {"natural", "place", "waterway", "highway", "landuse"}
 #: Countries where Ramadan changes opening hours and daytime dining.
 _RAMADAN_COUNTRIES = {
     "ma", "dz", "tn", "ly", "eg", "sd", "mr", "sa", "ae", "qa", "kw", "bh", "om", "ye",
@@ -69,6 +91,19 @@ _RAMADAN_COUNTRIES = {
 _NOT_FOOD = {"highway", "boundary", "place", "natural", "waterway", "landuse", "railway", "office"}
 _FOOD_SHOPS = {"bakery", "pastry", "confectionery", "coffee", "tea", "deli", "ice_cream"}
 _NOT_SIGHT = {"shop", "office", "craft"}
+_NOT_STAY = {"highway", "boundary", "waterway", "railway"}
+
+# With the describing words, what is left of a phrase that names nothing: "a
+# typical restaurant", "4-star hotel", "sand dunes". There is nothing to look up.
+_NAMELESS = DESCRIBING_WORDS | CONNECTORS | {
+    "restaurant", "restaurants", "cafe", "cafes", "hotel", "hotels", "camp", "campsite", "campement",
+    "bivouac", "auberge", "lunch", "dinner", "star", "stars", "etoile", "etoiles", "luxe", "luxury", "hot", "spring",
+    "springs", "source", "sources", "chaude", "chaudes", "thermale", "thermales", "sand", "salt",
+    "sel", "spice", "spices", "epices", "crafts", "artisanat", "artisanal", "centre", "center", "downtown", "beachfront",
+    "seafood", "poisson", "poissons", "fish",
+}
+_NO_TOWN = {"various", "multiple", "several", "en route", "on the road", "divers", "plusieurs", "none", "n a"}
+_DAY_HEADING = re.compile(r"\b(?:day|jour|j|tag|d[ií]a|giorno)\s*0?(\d{1,2})\b", re.IGNORECASE)
 
 # Sights known for timed tickets that sell out: a visit planned without a
 # booking often doesn't happen. Matched on accent-free lower-case names. Kept
@@ -95,7 +130,7 @@ class Stop:
     day: int
     name: str
     kind: str = "sight"
-    city: str = ""
+    city: str = ""  # the town the plan puts it in: the day's, unless the text says another
     # found: on the map near the day's town   far: on the map, far from it
     # web: not on the map, but the web knows it   no_trace: neither
     # not_found: not on the map (web not searched)
@@ -112,6 +147,9 @@ class Stop:
     hours_status: str = ""  # ok | unverified | "" (not looked up)
     local_name: str = ""  # the name used locally, tried when the first isn't found
     moved_from: int | None = None  # the day it was on before a closed-day fix
+    map_name: str = ""  # the bare name, tried first: "Chenini" for "the Berber village of Chenini"
+    standalone: bool = False  # a town or site of its own, not a stop inside the day's town
+    town_said: bool = False  # the plan itself names the town in ``city`` for this stop
 
 
 @dataclass
@@ -137,20 +175,37 @@ def _extract(text: str, destination: str) -> dict:
 
         Rules:
         - "name": copy each place name EXACTLY as written (keep its language).
-        - "local": the name the place goes by locally, in the local language,
-          if you know it and it differs (e.g. "Bassins des Aghlabides" for
-          "Aghlabid Basins"); otherwise "".
+        - "map": the name to type into a map to find it: the proper name alone,
+          in its usual spelling, without describing words. "the Berber village
+          of Chenini" -> "Chenini"; "Roman site of Dougga" -> "Dougga"; "the
+          pretty village of Sidi Bousaid" -> "Sidi Bou Said". Keep words that
+          are part of the name ("Bardo Museum", "Great Mosque of Kairouan").
+          Never swap it for a different place.
+        - "local": another name a map may have the same place under, if you know
+          one: its name in the local language, or in the language of the signs
+          there (e.g. "Bassins des Aghlabides" for "Aghlabid Basins", "Musée
+          archéologique de Sousse" for "Sousse Archaeological Museum");
+          otherwise "".
+        - "town": the town the ITINERARY puts this place in, even if you think
+          that is wrong. On a day that goes through several towns it is the
+          town of that stop, not where the day ends. "" if it isn't said.
         - Only specific named places: a museum, monument, site, market, park,
-          neighbourhood, town, restaurant, café, hotel. Skip generic ones ("a
-          local café", "the hotel", "the beach") and skip airports, stations
-          and transport.
+          neighbourhood, town, restaurant, café, hotel. Skip anything without a
+          name of its own ("a local café", "a typical restaurant", "4-star
+          hotel", "the camp", "the beach", "sand dunes", "the hot spring") and
+          skip airports, stations and transport.
         - Skip places mentioned only as an alternative, a Plan B, or as closed.
+          When a day offers a choice ("Option 1 ... Option 2 ...", "or"), list
+          the places of the first choice only.
         - "kind": "sight" (museum, monument, site, market, garden, attraction,
           a mosque or church that is visited), "food" (restaurant, café, bar),
-          "area" (neighbourhood, street, square, beach, or a whole town), or
-          "stay" (hotel, riad, hostel).
-        - "city": the town or city where that day mostly takes place. For a day
-          trip, the town visited.
+          "area" (neighbourhood, street, square, beach, oasis, or a whole town
+          or village), or "stay" (hotel, riad, hostel, camp).
+        - "city": the ONE town or city where that day mostly takes place. For a
+          day trip, the town visited. Always a single real town, never
+          "various" or two names.
+        - "night": the town where the traveller sleeps at the end of that day,
+          if the itinerary says or clearly implies it; otherwise "".
         - At most {MAX_STOPS_PER_DAY} places per day, the most important first
           but kept in visiting order. If the text has no days, use day 1.
         - "destination": the main city or region of the whole trip, with its
@@ -160,7 +215,8 @@ def _extract(text: str, destination: str) -> dict:
 
         Return JSON only:
         {{"destination": "...", "start_date": "", "days": [
-          {{"day": 1, "city": "...", "stops": [{{"name": "...", "local": "", "kind": "sight"}}]}}]}}
+          {{"day": 1, "city": "...", "night": "", "stops": [
+            {{"name": "...", "map": "...", "local": "", "town": "", "kind": "sight"}}]}}]}}
 
         Itinerary:
         {text[:MAX_TEXT_CHARS]}
@@ -170,8 +226,56 @@ def _extract(text: str, destination: str) -> dict:
     return complete_json(prompt, model=config.discovery_model(), max_tokens=6000)
 
 
-def _parse_days(data: dict, destination: str, max_stops: int) -> tuple[list[dict], list[Stop], bool]:
-    """Normalise the model's answer into day records and stops."""
+def _one_town(value) -> str:
+    """A single town name: "Kairouan / Tozeur" is where the day ends, Tozeur."""
+    town = re.split(r"\s*(?:/|→|->|>)\s*|\s+[–—-]\s+", str(value or "").strip())[-1].strip()
+    return "" if _fold(town) in _NO_TOWN else town
+
+
+def _day_texts(text: str) -> dict[int, str]:
+    """The itinerary's text for each day, folded; empty when it has no day headings."""
+    marks = list(_DAY_HEADING.finditer(text))
+    found: dict[int, str] = {}
+    for mark, following in zip(marks, marks[1:] + [None]):
+        part = text[mark.start():following.start() if following else len(text)]
+        number = int(mark.group(1))
+        found[number] = f"{found.get(number, '')} {_fold(part)}"
+    return found
+
+
+def _says(text: str, name: str) -> bool:
+    return f" {_fold(name)} " in f" {text} "
+
+
+def _words(*names: str) -> set[str]:
+    return {w for name in names for w in _fold(name).split()}
+
+
+def _own_words(name: str, *towns: str) -> set[str]:
+    """What is left of a name without describing words and the towns around it."""
+    return {w for w in _words(name) - _NAMELESS - _words(*towns) if not w.isdigit()}
+
+
+def _map_name(name: str, proposed: str, *towns: str) -> str:
+    """The model's shorter name for a place, when it is still the same place.
+
+    "Blue Palace of Kairouan" must not be confirmed by finding Kairouan, so
+    unless the original was no more than a description of the town, the
+    proposed name has to say more than the town.
+    """
+    if not proposed or _fold(proposed) == _fold(name):
+        return ""
+    return proposed if _own_words(proposed, *towns) or not _own_words(name, *towns) else ""
+
+
+def _parse_days(data: dict, destination: str, max_stops: int,
+                text: str = "") -> tuple[list[dict], list[Stop], bool]:
+    """Normalise the model's answer into day records and stops.
+
+    ``text`` is the itinerary: a town the model gives for a stop or a night is
+    kept only when the itinerary names it too, for that day.
+    """
+    whole, day_texts = _fold(text), _day_texts(text)
     days: list[dict] = []
     stops: list[Stop] = []
     raw_days = [d for d in data.get("days") or [] if isinstance(d, dict)][:MAX_DAYS]
@@ -182,8 +286,12 @@ def _parse_days(data: dict, destination: str, max_stops: int) -> tuple[list[dict
             number = int(raw.get("day") or index)
         except (TypeError, ValueError):
             number = index
-        city = str(raw.get("city") or "").strip()
-        days.append({"number": number, "city": city})
+        city = _one_town(raw.get("city"))
+        night = _one_town(raw.get("night"))
+        if whole and night and _fold(night) != _fold(city) and not _says(whole, night):
+            night = ""
+        days.append({"number": number, "city": city, "night": night})
+        said = day_texts.get(number, whole)
         seen: set[str] = set()
         kept: list[Stop] = []
         for entry in raw.get("stops") or []:
@@ -191,17 +299,28 @@ def _parse_days(data: dict, destination: str, max_stops: int) -> tuple[list[dict
                 continue
             name = str(entry.get("name") or "").strip()
             key = name.lower()
-            if not name or key in seen or key in (city.lower(), destination.lower()):
+            if not name or key in seen or key == destination.lower():
                 continue
+            if key == city.lower() and str(entry.get("kind") or "").lower() != "sight":
+                continue  # the day's town, not a stop in it; a site ("Dougga") is both
             seen.add(key)
             if len(kept) >= MAX_STOPS_PER_DAY:
                 trimmed = True
                 continue
             kind = str(entry.get("kind") or "sight").lower()
             local = str(entry.get("local") or "").strip()
+            town = _one_town(entry.get("town"))
+            town_said = bool(town) and (not said or _says(said, town))
+            if not town_said:
+                town = city
+            standalone = _fold(town) in (_fold(name), _fold(str(entry.get("map") or ""))) and town != city
+            if standalone:
+                town = city  # it is its own town: near the day's is where to look for it
             kept.append(Stop(
-                day=number, name=name[:120], kind=kind if kind in _KINDS else "sight", city=city,
+                day=number, name=name[:120], kind=kind if kind in _KINDS else "sight", city=town,
                 local_name=local[:120] if local.lower() != key else "",
+                map_name=_map_name(name, str(entry.get("map") or "").strip()[:120], town, city),
+                standalone=standalone, town_said=town_said and not standalone,
             ))
         per_day_stops.append(kept)
     # Over budget: drop the last place of the fullest day until it fits, so a
@@ -223,44 +342,178 @@ def _plausible(kind: str, place: Place) -> bool:
         return place.category not in _NOT_FOOD
     if kind == "sight":
         return place.category not in _NOT_SIGHT
+    if kind == "stay":  # finding the town doesn't confirm the hotel
+        return place.category not in _NOT_STAY and not place.is_city and place.is_spot
     return True
 
 
-def _locate(stop: Stop, destination: str) -> Place | None:
+Point = tuple[float, float]
+
+
+def _point(place: Place | None) -> Point | None:
+    return (round(place.lat, 2), round(place.lon, 2)) if place is not None and place.is_spot else None
+
+
+class _Towns:
+    """The towns of one trip, each looked up once, in the trip's own country."""
+
+    def __init__(self, destination: str):
+        self.home = geocode(destination) if destination else None
+        self.country = self.home.country_code if self.home else ""
+        self._known: dict[str, Place | None] = {}
+
+    def find(self, name: str, along: tuple[Point, ...] = ()) -> Place | None:
+        key = _fold(name)
+        if not key:
+            return None
+        if key not in self._known:
+            self._known[key] = find_town(name, self.country, along)
+        return self._known[key]
+
+
+def _route(days: list[dict], towns: _Towns) -> list[tuple[Point, ...]]:
+    """For each day, the towns it starts from, is set in and ends in.
+
+    Also gives the day records their positions, which a later recheck reuses.
+    """
+    routes_by_day = []
+    before: Point | None = None
+    for day in days:
+        along = (before,) if before else ()
+        town = towns.find(day["city"], along)
+        if _point(town):
+            day["lat"], day["lon"] = town.lat, town.lon
+            along += (_point(town),)
+        night = towns.find(day.get("night", ""), along)
+        if _point(night):
+            day["night_lat"], day["night_lon"] = night.lat, night.lon
+        points = [p for p in (before, _point(town), _point(night)) if p]
+        routes_by_day.append(tuple(dict.fromkeys(points)))
+        before = _point(night) or _point(town) or before
+    return routes_by_day
+
+
+def _names(stop: Stop) -> list[str]:
+    """What to look a stop up as, the likeliest name first."""
+    order = [stop.map_name, stop.name, stop.local_name]
+    town = _words(stop.city)
+    if town & _words(stop.local_name) and not town & _words(stop.name):
+        # "Musée archéologique de Sousse" says which "Archaeological Museum".
+        order = [stop.map_name, stop.local_name, stop.name]
+    names: dict[str, str] = {}
+    for name in order:
+        if name:
+            names.setdefault(_fold(name), name)
+    return list(names.values())
+
+
+def _locate(stop: Stop, destination: str, towns: _Towns, along: tuple[Point, ...] = (),
+            day_city: str = "") -> Place | None:
+    """Find a stop on the map; whether it is too far is :func:`_mark_far`'s call."""
     near = stop.city or destination
-    anchor = geocode(near) if near else None
-    if anchor is None and destination and near != destination:
-        near, anchor = destination, geocode(destination)
-    place = verify_place(stop.name, near)
-    if place is None and stop.local_name:
-        place = verify_place(stop.local_name, near)
-    if place is not None and not _plausible(stop.kind, place):
-        # Same name, different business: look again without the local preference.
-        wider = geocode(stop.name, anchor.country_code if anchor else "")
-        place = wider if wider is not None and _plausible(stop.kind, wider) else None
-    if place is None:
+    anchor = towns.find(stop.city, along)
+    if anchor is None and day_city:
+        near, anchor = day_city, towns.find(day_city, along)
+    if anchor is None:
+        near, anchor = destination or near, towns.home
+    points = tuple(p for p in (_point(anchor), *along) if p)
+    best: Place | None = None
+    for name in _names(stop):
+        place = verify_place(name, near, anchor=anchor, along=along)
+        if place is not None and not _plausible(stop.kind, place):
+            # Same name, different business: look again without the local preference.
+            wider = geocode(name, anchor.country_code if anchor else "")
+            place = wider if wider is not None and _plausible(stop.kind, wider) else None
+        if place is None:
+            continue
+        best = best or place
+        if not points or _on_the_way((place.lat, place.lon), points):
+            best = place
+            break  # it fits the day: no need for the other names
+    if best is None:
         stop.status = "not_found"
         return None
-    stop.lat, stop.lon, stop.osm_url = place.lat, place.lon, place.osm_url
-    stop.where = place.locality
+    stop.lat, stop.lon, stop.osm_url = best.lat, best.lon, best.osm_url
+    stop.where = best.locality
     stop.status = "found"
-    if anchor is not None and anchor.is_city:
-        km = distance_km(anchor, place)
-        stop.distance_km = round(km)
-        if km > FAR_KM:
-            stop.status = "far"
-    return place
+    stop.standalone = stop.standalone or (best.is_city and _fold(best.name) in map(_fold, _names(stop)))
+    return best
 
 
-def _fold(text: str) -> str:
-    """Lower-case, accent-free, single-spaced: "Café des Délices" -> "cafe des delices"."""
-    text = unicodedata.normalize("NFKD", text)
-    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
-    return re.sub(r"[^\w]+", " ", text).strip()
+def _on_the_way(point: Point, road: tuple[Point, ...]) -> bool:
+    """Whether a place is near one of the day's towns, or not far off the road
+    between two of them."""
+    if any(routes.leg_km(p, point) <= FAR_KM for p in road):
+        return True
+    for start, end in combinations(road, 2):
+        direct = routes.leg_km(start, end)
+        detour = routes.leg_km(start, point) + routes.leg_km(point, end) - direct
+        if direct > FAR_KM and detour <= max(FAR_KM, ON_THE_WAY_SHARE * direct):
+            return True
+    return False
+
+
+def _mark_far(days: list[dict], stops: list[Stop], towns: _Towns) -> None:
+    """Flag places that are neither in the town the plan says nor on the day's road.
+
+    A meal or a bed is held to the visits just before and after it: on a drive
+    from Tunis to Kairouan, lunch between two visits in Kairouan can't be in
+    Tunis, though Tunis is where the day began. With no visit on one side, the
+    day's start or end stands in, unless the plan says which town it is in.
+    """
+    before: Point | None = None
+    for day in days:
+        town = _point(towns.find(day["city"]))
+        night = _point(towns.find(day.get("night", "")))
+        start, end = before or town, night or town
+        before = night or town or before
+        today = [s for s in stops if s.day == day["number"]]
+        for index, stop in enumerate(today):
+            if stop.lat is None:
+                continue
+            here, limit = (stop.lat, stop.lon), FAR_KM
+            own = _point(towns.find(stop.city))
+            if own is None:
+                own = town
+                if _fold(stop.city) != _fold(day["city"]):
+                    # The plan puts it in a place the map doesn't know, so it
+                    # does say it is out of town: only a big gap is an error.
+                    limit = 2 * FAR_KM
+            if own is None:
+                continue
+            km = routes.leg_km(own, here)
+            stop.distance_km = round(km)
+            if own is town:
+                stop.city = day["city"]  # the town the distance is from
+            if km <= limit:
+                continue
+            if stop.kind in ("food", "stay"):
+                visits = [(i, (s.lat, s.lon)) for i, s in enumerate(today)
+                          if s.lat is not None and s.kind not in ("food", "stay")]
+                last = next((p for i, p in reversed(visits) if i < index), None if stop.town_said else start)
+                following = next((p for i, p in visits if i > index), None if stop.town_said else end)
+                fits = any(p and routes.leg_km(p, here) <= FAR_KM for p in (last, following))
+            else:
+                road = tuple(p for p in (start, town, end) if p)
+                fits = _on_the_way(here, road)
+                if not fits and stop.standalone:
+                    # The plan goes to that town or site on purpose; how long
+                    # the road is, is the driving time's to say. Unless nothing
+                    # else is even near: then it's another place of that name.
+                    others = [(s.lat, s.lon) for s in today if s.lat is not None and s is not stop]
+                    fits = any(routes.leg_km(p, here) <= OUTLIER_KM for p in (*road, *others))
+            if not fits:
+                stop.status = "far"
+
+
+def _nameless(stop: Stop, day_city: str, destination: str) -> bool:
+    """Whether the plan describes a place without naming one ("4-star hotel")."""
+    towns = (stop.city, day_city, destination)
+    return bool(_words(stop.name) - _words(*towns)) and not _own_words(stop.name, *towns)
 
 
 def _web_query(stop: Stop, destination: str) -> str:
-    return f'"{stop.name}" {stop.city or destination}'.strip()
+    return f'"{stop.map_name or stop.name}" {stop.city or destination}'.strip()
 
 
 def _warm(query: str) -> None:
@@ -269,6 +522,16 @@ def _warm(query: str) -> None:
         search(query)
     except SearchError:
         pass
+
+
+def _near_spelling(name: str, page: str) -> bool:
+    """Whether a page has ``name`` with a letter or so changed: "Chak Wek" for
+    "Chak Wak". Both are accent-free lower case."""
+    words, size = page.split(), len(name.split())
+    return len(name) >= 6 and any(
+        SequenceMatcher(None, name, " ".join(words[i:i + size])).ratio() >= 0.85
+        for i in range(len(words) - size + 1)
+    )
 
 
 def _web_trace(stops: list[Stop], destination: str) -> None:
@@ -286,37 +549,70 @@ def _web_trace(stops: list[Stop], destination: str) -> None:
             results = search(_web_query(stop, destination))
         except SearchError:
             return  # search is down or out of budget: leave them "not found"
-        wanted = [_fold(n) for n in (stop.name, stop.local_name) if n]
-        hits = [
-            r for r in results
-            if any(w and w in _fold(f"{r.get('title', '')} {r.get('snippet', '')}") for w in wanted)
-        ]
+        wanted = [w for w in map(_fold, _names(stop)) if w]
+        pages = [(r, _fold(f"{r.get('title', '')} {r.get('snippet', '')}")) for r in results]
+        hits = [r for r, page in pages if any(w in page for w in wanted)]
+        if len(hits) < 2:
+            # A typo in the plan is not an invented place, if the pages that
+            # spell it differently are about the same town.
+            town = _fold(stop.city or destination)
+            hits = [r for r, page in pages if town in page and any(_near_spelling(w, page) for w in wanted)]
         if len(hits) >= 2:
             stop.status, stop.web_source = "web", hits[0].get("link", "")
         else:
             stop.status = "no_trace"
 
 
+def _hours_name(stop: Stop) -> str:
+    """The name to look closing days up by: "Sousse Archaeological Museum",
+    not the "Archaeological Museum" of a day the plan sets in Sousse."""
+    return stop.map_name or stop.name
+
+
+def _hours_known(stop: Stop, place: Place | None, city: str) -> bool:
+    """Whether a sight's closing days are at hand, without a web search."""
+    return (
+        hours.closed_days.lookup(_hours_name(stop), place.country_code if place else "") is not None
+        or (place is not None and hours.osm_closed_days(place.opening_hours) is not None)
+        or bool(storage.load("hours", hours._cache_key(_hours_name(stop), city)))
+    )
+
+
 def _check_hours(stops: list[Stop], located: dict[str, Place], destination: str) -> None:
-    """Weekly closing days for the sights that were found."""
+    """Weekly closing days for the sights that were found, on the map or on
+    the web: a museum closes on Mondays whether or not it is mapped."""
+    located = {**{s.name: None for s in stops if s.status == "web"}, **located}
     by_city: dict[str, list[hours.PlaceCheck]] = {}
     chosen: dict[str, hours.PlaceCheck] = {}
-    for stop in stops:
+    searches = 0
+    # Museums first: on a long tour the limit must not fall on the one that
+    # closes on Mondays because it comes last.
+    for stop in sorted(stops, key=lambda s: not _MUSEUM.search(s.name)):
         if stop.kind != "sight" or stop.name not in located or stop.name in chosen:
             continue
-        if len(chosen) >= MAX_HOURS_LOOKUPS:
-            break
-        check = hours.PlaceCheck(name=stop.name, days=[stop.day], on_map=True, osm_url=stop.osm_url,
-                                 lat=stop.lat, lon=stop.lon)
+        place = located[stop.name]
+        if not _hours_known(stop, place, stop.city or destination):
+            if (place is not None and place.category in _ALWAYS_OPEN) or searches >= MAX_HOURS_LOOKUPS:
+                continue
+            searches += 1
+        check = hours.PlaceCheck(name=_hours_name(stop), days=[stop.day], on_map=place is not None,
+                                 osm_url=stop.osm_url, lat=stop.lat, lon=stop.lon)
         chosen[stop.name] = check
         by_city.setdefault(stop.city or destination, []).append(check)
-    for city, checks in by_city.items():
+
+    by_name = {check.name: located[name] for name, check in chosen.items()}
+
+    def look_up(city: str) -> None:
         try:
             # The main model: closing days are the finding people act on,
             # and the small fast model reads fewer of them out of the snippets.
-            hours._lookup(checks, city, located, config.litellm_model())
+            hours._lookup(by_city[city], city, by_name, config.litellm_model())
         except Exception as exc:  # hours are a bonus; the map check still stands
             log.warning("Hours lookup failed for %s: %s", city, exc)
+
+    # A tour goes through several towns, each its own model call.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(look_up, by_city))
     for stop in stops:
         check = chosen.get(stop.name)
         if check is None or stop.kind != "sight":
@@ -334,6 +630,62 @@ def _day_dates(days: list[dict], start: date | None) -> None:
         when = start + timedelta(days=day["number"] - 1) if start else None
         day["date"] = when.isoformat() if when else ""
         day["weekday"] = f"{when:%A}" if when else ""
+
+
+def _day_road(days: list[dict], index: int, stops: list[Stop]) -> tuple[list[Point], list[str], bool]:
+    """The points a day's driving goes through, their names, and whether the
+    day ends in another town than it starts from.
+
+    The last day of a trip has no night: it ends in the town it is set in. A
+    night the map can't place ("in the south") ends the day at its last stop.
+    """
+    day = days[index]
+    before = days[index - 1] if index and days[index - 1]["number"] == day["number"] - 1 else {}
+
+    def spot(record: dict, kind: str = "") -> Point | None:
+        lat, lon = record.get(f"{kind}lat"), record.get(f"{kind}lon")
+        return (lat, lon) if lat is not None and lon is not None else None
+
+    town, slept, sleeps = spot(day), spot(before, "night_"), spot(day, "night_")
+    path = [
+        s for s in stops
+        if s.day == day["number"] and s.lat is not None
+        and not (s.status == "far" and s.kind in ("food", "stay"))
+    ]
+    # A lone place at the other end of the country is already reported as far;
+    # it is more likely another place of that name than a drive to make.
+    around = [p for p in (town, slept, sleeps) if p]
+    path = [
+        s for s in path
+        if s.status != "far" or any(
+            routes.leg_km(p, (s.lat, s.lon)) <= OUTLIER_KM
+            for p in around + [(o.lat, o.lon) for o in path if o is not s]
+        )
+    ]
+    points = [(s.lat, s.lon) for s in path]
+    names = [s.name for s in path]
+    ends = sleeps or (points[-1] if points and day.get("night") else town)
+    transfer = bool(slept and ends and routes.leg_km(slept, ends) >= ROUTE_FROM_KM)
+    if transfer:
+        if not points or routes.leg_km(slept, points[0]) > SAME_TOWN_KM:
+            points.insert(0, slept)
+            names.insert(0, before["night"])
+        if routes.leg_km(ends, points[-1]) > SAME_TOWN_KM:
+            points.append(ends)
+            names.append(day["night"] if sleeps else day["city"])
+    elif points and town and all(s.status == "far" for s in path):
+        # Everything found that day is far from its town, which is on the
+        # road too: count it once, at the nearer end of the route.
+        at_start = routes.leg_km(town, points[0]) < routes.leg_km(town, points[-1])
+        points.insert(0 if at_start else len(points), town)
+        names.insert(0 if at_start else len(names), day["city"])
+    return points, names, transfer
+
+
+def _main_days(stop: Stop) -> list[str]:
+    """The one or two days a weekly market is held, when that is what its
+    closing days amount to."""
+    return [d for d in hours.WEEKDAYS if d not in stop.closed_days] if len(stop.closed_days) >= 5 else []
 
 
 def _issues(days: list[dict], stops: list[Stop], start: date | None, halal: bool,
@@ -359,6 +711,16 @@ def _issues(days: list[dict], stops: list[Stop], start: date | None, halal: bool
             add("note", "moved", "moved", stop.day, stop.name, stop.hours_source, name=stop.name,
                 before=stop.moved_from,
                 closed=join([report_text.weekday(lang, d) for d in stop.closed_days]))
+        elif _main_days(stop):
+            # "Every Thursday" doesn't prove there is no smaller market on
+            # Fridays: something to check, not a mistake.
+            main = report_text.on_weekdays(lang, _main_days(stop))
+            if day.get("weekday") in stop.closed_days:
+                add("warning", "closed", "other_day", stop.day, stop.name, stop.hours_source, name=stop.name,
+                    weekday=report_text.weekday(lang, day["weekday"]), open=main)
+            elif not start:
+                add("note", "closing_day", "main_day", stop.day, stop.name, stop.hours_source,
+                    name=stop.name, open=main)
         elif stop.closed_days and day.get("weekday") in stop.closed_days:
             add("problem", "closed", "closed", stop.day, stop.name, stop.hours_source, name=stop.name,
                 weekday=report_text.weekday(lang, day["weekday"]),
@@ -387,27 +749,17 @@ def _issues(days: list[dict], stops: list[Stop], start: date | None, halal: bool
             add(level, kind, counted(kind, names), names=join(names), count=len(names))
 
     # Days that cover too much ground or hold too many sights.
-    for day in days:
-        path = [
-            s for s in stops
-            if s.day == day["number"] and s.lat is not None
-            and not (s.status == "far" and s.kind in ("food", "stay"))
-        ]
-        points = [(s.lat, s.lon) for s in path]
-        names = [s.name for s in path]
-        town = (day.get("lat"), day.get("lon"))
-        if points and town[0] is not None and all(s.status == "far" for s in path):
-            # Everything found that day is far from its town, which is on the
-            # road too: count it once, at the nearer end of the route.
-            at_start = routes.leg_km(town, points[0]) < routes.leg_km(town, points[-1])
-            points.insert(0 if at_start else len(points), town)
-            names.insert(0 if at_start else len(names), day["city"])
+    for index, day in enumerate(days):
+        points, names, transfer = _day_road(days, index, stops)
         total = sum(routes.leg_km(a, b) for a, b in zip(points, points[1:]))
         road = routes.drive(points) if total >= ROUTE_FROM_KM else None
         day["drive_km"] = road["km"] if road else None
         day["drive_minutes"] = road["minutes"] if road else None
         day["drive_estimated"] = bool(road and road.get("estimated"))
-        if road and road["minutes"] >= LONG_DRIVE_MINUTES:
+        day["drive_long"] = bool(road) and (
+            road["minutes"] > LONG_TRANSFER_MINUTES if transfer else road["minutes"] >= LONG_DRIVE_MINUTES
+        )
+        if day["drive_long"]:
             add("warning", "long_day", "long_day_estimated" if road.get("estimated") else "long_day",
                 day["number"], time=routes.hours_minutes(road["minutes"]), km=road["km"],
                 route=" → ".join(names))
@@ -524,7 +876,7 @@ def _run(text: str, start: date | None, halal: bool, destination: str,
     except Exception as exc:
         raise ReviewError(report_text.phrase(lang, "busy")) from exc
     destination = destination.strip() or str(data.get("destination") or "").strip()
-    days, stops, trimmed = _parse_days(data, destination, max_stops)
+    days, stops, trimmed = _parse_days(data, destination, max_stops, text[:MAX_TEXT_CHARS])
     if not stops:
         raise ReviewError(report_text.phrase(lang, "no_places"))
     if trimmed:
@@ -539,37 +891,46 @@ def _run(text: str, start: date | None, halal: bool, destination: str,
     # (opening hours, places missing from the map) start meanwhile: by the
     # time the last place is located their answers are already cached.
     located: dict[str, Place] = {}
-    sights, missing = 0, 0
+    searched, missing = 0, 0
+    museums = sum(s.kind == "sight" and bool(_MUSEUM.search(s.name)) for s in stops)
+    towns = _Towns(destination)
+    along = {day["number"]: points for day, points in zip(days, _route(days, towns))}
+    cities = {day["number"]: day["city"] for day in days}
     with ThreadPoolExecutor(max_workers=4) as pool:
         for index, stop in enumerate(stops):
             progress(index, len(stops), stop.name)
-            place = _locate(stop, destination)
+            place = _locate(stop, destination, towns, along.get(stop.day, ()), cities.get(stop.day, ""))
             city = stop.city or destination
+            museum = stop.kind == "sight" and bool(_MUSEUM.search(stop.name))
+            museums -= museum  # those still to come
             if place is None:
-                if missing < MAX_WEB_LOOKUPS:
+                if missing < MAX_WEB_LOOKUPS and not _nameless(stop, cities.get(stop.day, ""), destination):
                     missing += 1
                     pool.submit(_warm, _web_query(stop, destination))
                 continue
-            if stop.kind == "sight" and stop.name not in located and sights < MAX_HOURS_LOOKUPS:
-                sights += 1
-                if (
-                    hours.closed_days.lookup(stop.name, place.country_code) is None
-                    and hours.osm_closed_days(place.opening_hours) is None
-                    and not storage.load("hours", hours._cache_key(stop.name, city))
-                ):
-                    pool.submit(_warm, hours.hours_query(stop.name, city))
+            if (
+                stop.kind == "sight" and stop.name not in located and place.category not in _ALWAYS_OPEN
+                and searched < MAX_HOURS_LOOKUPS - (0 if museum else museums)
+                and not _hours_known(stop, place, city)
+            ):
+                searched += 1
+                pool.submit(_warm, hours.hours_query(_hours_name(stop), city))
             located[stop.name] = place
         progress(len(stops), len(stops), "Checking opening days")
+    _mark_far(days, stops, towns)
+    # "A typical restaurant" can't be found and isn't a mistake: say it wasn't
+    # checked instead of warning that it is missing or far away.
+    unnamed = [s for s in stops if s.status in ("not_found", "far")
+               and _nameless(s, cities.get(s.day, ""), destination)]
+    if unnamed:
+        stops = [s for s in stops if not any(s is u for u in unnamed)]
+        notes.append(report_text.phrase(
+            lang, "unnamed", names=report_text.join(lang, list(dict.fromkeys(s.name for s in unnamed)))))
+    if not stops:
+        raise ReviewError(report_text.phrase(lang, "no_places"))
     _web_trace(stops, destination)
     _check_hours(stops, located, destination)
-    for day in days:  # looked up already with the day's places, so cached
-        town = geocode(day["city"]) if day["city"] else None
-        if town is not None and town.is_city:
-            day["lat"], day["lon"] = town.lat, town.lon
-    anchor = geocode(destination) if destination else None
-    country = anchor.country_code if anchor else next(
-        (p.country_code for p in located.values()), ""
-    )
+    country = towns.country or next((p.country_code for p in located.values()), "")
     return destination, start, days, stops, country, notes
 
 
@@ -604,8 +965,9 @@ def recheck(report: dict, start: date | None = None, refresh_hours: bool = False
         stop.moved_from = None  # a move belongs to the plan it was made in
     if not stops:
         raise ReviewError(report_text.phrase(lang, "no_places"))
-    days = [{"number": d["number"], "city": d.get("city", ""), "lat": d.get("lat"), "lon": d.get("lon")}
-            for d in report.get("days", [])]
+    kept = ("lat", "lon", "night_lat", "night_lon")
+    days = [{"number": d["number"], "city": d.get("city", ""), "night": d.get("night", ""),
+             **{k: d.get(k) for k in kept}} for d in report.get("days", [])]
     destination = report.get("destination") or ""
     if start is None:
         try:
@@ -632,8 +994,8 @@ def _refresh_hours(stops: list[Stop], destination: str, progress: Progress) -> N
     for index, stop in enumerate(sights):
         progress(index, len(sights), stop.name)
         city = stop.city or destination
-        storage.delete("hours", hours._cache_key(stop.name, city))
-        place = verify_place(stop.name, city)
+        storage.delete("hours", hours._cache_key(_hours_name(stop), city))
+        place = verify_place(stop.map_name or stop.name, city)
         if place is not None:
             located[stop.name] = place
     progress(len(sights), len(sights), "Checking opening days")

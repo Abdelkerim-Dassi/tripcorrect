@@ -20,7 +20,7 @@
       onMap: (n, all) => `${n} of ${all} places found on the map`, farChip: (n) => `${n} far from their day`,
       traceChip: (n) => `${n} with no trace`, webChip: (n) => `${n} online only`,
       hoursChip: (n, all) => `Opening days checked for ${n} of ${plural(all, "sight")}`,
-      unverified: "Opening days not verified", closed: (days) => `Closed ${days}`, open: "Open every day",
+      unverified: "Opening days not verified", closed: (days) => `Closed ${days}`, mainly: (days) => `Mainly ${days}`, open: "Open every day",
       source: "source", sourceLink: "Source", away: (km, where) => `~${km} km away${where ? `, in ${where}` : ""}`,
       moved: (n) => `↪ Moved from Day ${n}`, day: (n) => `Day ${n}`, holiday: (n) => `Public holiday: ${n}`,
       road: (t, km, est) => `🚗 ${est ? "about " : ""}${t} by road · ${km} km${est ? " (estimate)" : ""}`,
@@ -46,7 +46,7 @@
       onMap: (n, all) => `${n} lieux sur ${all} trouvés sur la carte`, farChip: (n) => `${n} loin de l'étape du jour`,
       traceChip: (n) => `${n} sans aucune trace`, webChip: (n) => `${n} en ligne seulement`,
       hoursChip: (n, all) => `Jours d'ouverture vérifiés pour ${n} visite${n > 1 ? "s" : ""} sur ${all}`,
-      unverified: "Jours d'ouverture non vérifiés", closed: (days) => `Fermé : ${days}`, open: "Ouvert tous les jours",
+      unverified: "Jours d'ouverture non vérifiés", closed: (days) => `Fermé : ${days}`, mainly: (days) => `Surtout : ${days}`, open: "Ouvert tous les jours",
       source: "source", sourceLink: "Source", away: (km, where) => `à ~${km} km${where ? `, à ${where}` : ""}`,
       moved: (n) => `↪ Déplacé depuis le jour ${n}`, day: (n) => `Jour ${n}`, holiday: (n) => `Jour férié : ${n}`,
       road: (t, km, est) => `🚗 ${est ? "environ " : ""}${t} de route · ${km} km${est ? " (estimation)" : ""}`,
@@ -111,8 +111,11 @@
   function hoursLine(stop) {
     if (stop.kind !== "sight" || !stop.hours_status) return "";
     if (stop.hours_status !== "ok") return `<span class="muted">${w.unverified}</span>`;
-    const closed = stop.closed_days && stop.closed_days.length
-      ? esc(w.closed(stop.closed_days.map(weekday).join(", "))) : w.open;
+    const days = stop.closed_days || [];
+    // A weekly market reads better as the day it is held than as six closing days.
+    const main = days.length >= 5 ? WEEKDAYS.filter((d) => !days.includes(d)) : [];
+    const closed = main.length ? esc(w.mainly(main.map(weekday).join(", ")))
+      : days.length ? esc(w.closed(days.map(weekday).join(", "))) : w.open;
     const src = stop.hours_source === "OpenStreetMap" ? " (OpenStreetMap)"
       : safeUrl(stop.hours_source) ? ` (<a href="${esc(stop.hours_source)}" target="_blank" rel="noopener">${w.source}</a>)` : "";
     return `<span>${closed}${stop.hours ? ` · ${esc(stop.hours_text || stop.hours)}` : ""}${src}</span>`;
@@ -146,7 +149,7 @@
       if (!stops.length) return "";
       const when = day.weekday ? ` · ${esc(weekday(day.weekday))} ${esc(niceDate(day.date))}` : "";
       const road = day.drive_minutes
-        ? `<span class="pill ${day.drive_minutes >= 120 ? "warn" : "unknown"}">${esc(w.road(duration(day.drive_minutes), day.drive_km, day.drive_estimated))}</span>` : "";
+        ? `<span class="pill ${(day.drive_long ?? day.drive_minutes >= 120) ? "warn" : "unknown"}">${esc(w.road(duration(day.drive_minutes), day.drive_km, day.drive_estimated))}</span>` : "";
       // The day's route in Google Maps, through the stops that were located.
       const placed = stops.filter((s) => s.lat != null && s.status !== "far").slice(0, 10);
       const point = (s) => `${s.lat},${s.lon}`;

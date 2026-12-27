@@ -29,6 +29,10 @@ _FINDINGS = {
                   "It was on Day {before}, when it is closed ({closed})."),
         "closed": ("{name} is closed on {weekday}s",
                    "The plan puts it on Day {day}, a {weekday}.{hours} Move it to another day."),
+        "maybe_closed": ("{name} may be closed on {weekday}s",
+                         "A page we found says so. The plan puts it on Day {day}, a {weekday}: check before you go."),
+        "shops_closed": ("{name}: many shops may be shut on {weekday}s",
+                         "The plan puts it on Day {day}, a {weekday}. The streets stay open; go on another day for the shops."),
         "other_day": ("{name}: mainly on {open}",
                       "The plan puts it on Day {day}, a {weekday}. Expect little or nothing that day, or move it."),
         "main_day": ("{name}: mainly on {open}",
@@ -89,6 +93,12 @@ _FINDINGS = {
                   "La visite était prévue le jour {before}, un jour de fermeture ({closed})."),
         "closed": ("Fermé le {weekday} : {name}",
                    "Le programme le place au jour {day}, un {weekday}.{hours} À déplacer à un autre jour."),
+        "maybe_closed": ("Peut-être fermé le {weekday} : {name}",
+                         "C'est ce qu'indique une page que nous avons trouvée. Le programme le place au jour {day}, "
+                         "un {weekday} : à vérifier avant d'y aller."),
+        "shops_closed": ("Beaucoup de boutiques peut-être fermées le {weekday} : {name}",
+                         "Le programme le place au jour {day}, un {weekday}. Les rues restent ouvertes ; pour les "
+                         "boutiques, mieux vaut un autre jour."),
         "other_day": ("Surtout {open} : {name}",
                       "Le programme le place au jour {day}, un {weekday}. Il y aura peu ou rien à voir ce "
                       "jour-là : à déplacer si possible."),

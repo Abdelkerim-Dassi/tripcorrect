@@ -78,6 +78,8 @@ _KINDS = {"sight", "food", "area", "stay"}
 _MOSQUE = re.compile(r"mosque|mosquée|mosquee|masjid|camii|جامع|مسجد", re.IGNORECASE)
 #: The sights that close one day a week more often than not: searched first.
 _MUSEUM = re.compile(r"mus[eé]e|museum|museo|palace|palais|palazzo|galler|galerie|متحف|قصر", re.IGNORECASE)
+#: Streets of shops, which never close as a whole.
+_SHOP_STREETS = re.compile(r"\b(?:medina|souks?|old (?:town|city)|vieille ville|quarter|quartier|district)\b")
 #: What has no opening days: dunes, lakes, villages, streets.
 _ALWAYS_OPEN = {"natural", "place", "waterway", "highway", "landuse"}
 #: Countries where Ramadan changes opening hours and daytime dining.
@@ -692,6 +694,20 @@ def _main_days(stop: Stop) -> list[str]:
     return [d for d in hours.WEEKDAYS if d not in stop.closed_days] if len(stop.closed_days) >= 5 else []
 
 
+def _closing_day_is_sure(stop: Stop, country: str) -> bool:
+    """Whether a closing day is solid enough to call the visit a mistake.
+
+    It is when it comes from our sourced list or the map, or when the place is
+    of the kind that closes one day a week. For a ruin or a garden, one web
+    page may be talking about the museum next door.
+    """
+    return bool(
+        _MUSEUM.search(f"{stop.name} {stop.map_name}")
+        or stop.hours_source == "OpenStreetMap"
+        or hours.closed_days.lookup(stop.name, country)
+    )
+
+
 def _issues(days: list[dict], stops: list[Stop], start: date | None, halal: bool,
             country: str, lang: str = "en") -> list[Issue]:
     found: list[Issue] = []
@@ -725,6 +741,10 @@ def _issues(days: list[dict], stops: list[Stop], start: date | None, halal: bool
             elif not start:
                 add("note", "closing_day", "main_day", stop.day, stop.name, stop.hours_source,
                     name=stop.name, open=main)
+        elif stop.closed_days and day.get("weekday") in stop.closed_days and not _closing_day_is_sure(stop, country):
+            streets = _SHOP_STREETS.search(_fold(stop.name))
+            add("warning", "closed", "shops_closed" if streets else "maybe_closed", stop.day, stop.name,
+                stop.hours_source, name=stop.name, weekday=report_text.weekday(lang, day["weekday"]))
         elif stop.closed_days and day.get("weekday") in stop.closed_days:
             add("problem", "closed", "closed", stop.day, stop.name, stop.hours_source, name=stop.name,
                 weekday=report_text.weekday(lang, day["weekday"]),

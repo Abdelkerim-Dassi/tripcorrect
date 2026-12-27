@@ -270,6 +270,26 @@ def test_a_site_is_not_looked_up_by_its_towns_name():
     assert asked("Musée du Bardo", "") == "Musée du Bardo"
 
 
+def test_only_a_solid_closing_day_is_called_a_mistake(check, monkeypatch):
+    spots = [place(n, 36.80, 10.17) for n in ("Medina of Tunis", "Carthage Ruins", "Dar Ben Abdallah Museum")]
+    known = {fold(p.name): p for p in spots}
+    monkeypatch.setattr(review, "verify_place", lambda name, near="", **k: known.get(fold(name)))
+
+    def read(pending, city, model=None):
+        for found in pending:
+            found.status, found.closed_days, found.source = "ok", ["Sunday"], "https://example.com"
+        return {c.name for c in pending}
+
+    monkeypatch.setattr(hours, "_from_snippets", read)
+    plan = day(6, "Tunis", *[(p.name, "sight") for p in spots], night="Tunis")  # a Sunday
+    levels = {i["stop"]: (i["level"], i["title"]) for i in check(plan)["issues"] if i["kind"] == "closed"}
+    assert levels["Medina of Tunis"] == ("warning", "Medina of Tunis: many shops may be shut on Sundays")
+    assert levels["Carthage Ruins"] == ("warning", "Carthage Ruins may be closed on Sundays")
+    assert levels["Dar Ben Abdallah Museum"][0] == "problem"
+    french = [i["title"] for i in check(plan, lang="fr")["issues"] if i["kind"] == "closed"]
+    assert "Peut-être fermé le dimanche : Carthage Ruins" in french
+
+
 def test_a_weekly_market_on_another_day_is_something_to_check(check, monkeypatch):
     monkeypatch.setitem(SPOTS, "douz market", place("Douz Market", 33.46, 9.02, osm_type="marketplace"))
     monkeypatch.setattr(review, "verify_place", lambda name, near="", **k: SPOTS.get(fold(name)))

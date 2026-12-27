@@ -536,6 +536,21 @@ def _near_spelling(name: str, page: str) -> bool:
     )
 
 
+def _pages_naming(stop: Stop, query: str, destination: str, *, in_place: bool = False) -> list[dict]:
+    """The results of a web search that name ``stop``; with ``in_place``, only
+    those that also name its town or the trip's destination."""
+    town = _fold(stop.city or destination)
+    around = [town, _fold(destination or stop.city)]
+    wanted = [w for w in map(_fold, _names(stop)) if w]
+    pages = [(r, _fold(f"{r.get('title', '')} {r.get('snippet', '')}")) for r in search(query)]
+    hits = [r for r, page in pages if any(w in page for w in wanted) and (not in_place or any(a in page for a in around))]
+    if len(hits) < 2:
+        # A typo in the plan is not an invented place, if the pages that
+        # spell it differently are about the same town.
+        hits = [r for r, page in pages if town in page and any(_near_spelling(w, page) for w in wanted)]
+    return hits
+
+
 def _web_trace(stops: list[Stop], destination: str) -> None:
     """Look on the web for places the map doesn't have.
 
@@ -548,17 +563,14 @@ def _web_trace(stops: list[Stop], destination: str) -> None:
     missing.sort(key=lambda s: 0 if s.kind in ("sight", "area") else 1)
     for stop in missing[:MAX_WEB_LOOKUPS]:
         try:
-            results = search(_web_query(stop, destination))
+            hits = _pages_naming(stop, _web_query(stop, destination), destination)
+            if len(hits) < 2:
+                # The search now and then returns nothing for a place it knows.
+                # Ask again in other words before saying there is no trace.
+                again = " ".join(dict.fromkeys(filter(None, (stop.name, stop.city, destination))))
+                hits = _pages_naming(stop, again, destination, in_place=True)
         except SearchError:
             return  # search is down or out of budget: leave them "not found"
-        wanted = [w for w in map(_fold, _names(stop)) if w]
-        pages = [(r, _fold(f"{r.get('title', '')} {r.get('snippet', '')}")) for r in results]
-        hits = [r for r, page in pages if any(w in page for w in wanted)]
-        if len(hits) < 2:
-            # A typo in the plan is not an invented place, if the pages that
-            # spell it differently are about the same town.
-            town = _fold(stop.city or destination)
-            hits = [r for r, page in pages if town in page and any(_near_spelling(w, page) for w in wanted)]
         if len(hits) >= 2:
             stop.status, stop.web_source = "web", hits[0].get("link", "")
         else:

@@ -270,6 +270,24 @@ def test_a_site_is_not_looked_up_by_its_towns_name():
     assert asked("Musée du Bardo", "") == "Musée du Bardo"
 
 
+def test_one_empty_search_is_not_proof_of_an_invented_place(check, monkeypatch):
+    asked = []
+
+    def flaky(query):
+        asked.append(query)
+        if query.startswith('"'):
+            return []  # the provider has nothing this time
+        return [{"title": f"Dinner with GDA El Ferech, {town}", "snippet": "", "link": "https://example.com"}] * 2
+
+    monkeypatch.setattr(review, "search", flaky)
+    plan = day(5, "Tataouine", ("GDA El Ferech", "sight"), night="Tataouine")
+    town = "Tataouine"
+    assert status(check(plan)) == {"GDA El Ferech": "web"}
+    assert '"' not in asked[-1]
+    town = "Bangkok"  # the same name somewhere else says nothing about this one
+    assert status(check(plan)) == {"GDA El Ferech": "no_trace"}
+
+
 def test_only_a_solid_closing_day_is_called_a_mistake(check, monkeypatch):
     spots = [place(n, 36.80, 10.17) for n in ("Medina of Tunis", "Carthage Ruins", "Dar Ben Abdallah Museum")]
     known = {fold(p.name): p for p in spots}

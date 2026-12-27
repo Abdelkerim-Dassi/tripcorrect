@@ -220,7 +220,8 @@ def _from_snippets(pending: list[PlaceCheck], city: str, model: str | None = Non
         For each place below (in or near {city}), read ONLY the search snippets
         given and report its usual opening hours and the weekdays it is closed
         ALL day. Ignore snippets about another place, such as a museum of the
-        same kind in another city. One snippet about the place that states its
+        same kind in another city, or the museum of a town when the place is
+        its archaeological site, medina or market. One snippet about the place that states its
         hours or its closing day is enough. If none does, use "unknown": never
         guess.
 

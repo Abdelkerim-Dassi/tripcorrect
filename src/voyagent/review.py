@@ -564,9 +564,13 @@ def _web_trace(stops: list[Stop], destination: str) -> None:
 
 
 def _hours_name(stop: Stop) -> str:
-    """The name to look closing days up by: "Sousse Archaeological Museum",
-    not the "Archaeological Museum" of a day the plan sets in Sousse."""
-    return stop.map_name or stop.name
+    """The name to look closing days up by, the fuller of the two we have.
+
+    "Sousse Archaeological Museum" rather than "Archaeological Museum", but
+    "site archéologique de Carthage" rather than "Carthage", which would give
+    the site the closing day of Carthage's museum.
+    """
+    return stop.map_name if _words(stop.map_name) > _words(stop.name) else stop.name
 
 
 def _hours_known(stop: Stop, place: Place | None, city: str) -> bool:

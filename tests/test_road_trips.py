@@ -261,6 +261,15 @@ def test_closing_days_are_looked_up_by_the_full_name(check, monkeypatch):
     assert f"[0] {full}" in prompts[0] and f"{full}: Closed on Mondays." in prompts[0]
 
 
+def test_a_site_is_not_looked_up_by_its_towns_name():
+    def asked(name, map_name):
+        return review._hours_name(review.Stop(day=1, name=name, kind="sight", map_name=map_name))
+
+    assert asked("site archéologique de Carthage", "Carthage") == "site archéologique de Carthage"
+    assert asked("Archaeological Museum", "Sousse Archaeological Museum") == "Sousse Archaeological Museum"
+    assert asked("Musée du Bardo", "") == "Musée du Bardo"
+
+
 def test_a_weekly_market_on_another_day_is_something_to_check(check, monkeypatch):
     monkeypatch.setitem(SPOTS, "douz market", place("Douz Market", 33.46, 9.02, osm_type="marketplace"))
     monkeypatch.setattr(review, "verify_place", lambda name, near="", **k: SPOTS.get(fold(name)))
